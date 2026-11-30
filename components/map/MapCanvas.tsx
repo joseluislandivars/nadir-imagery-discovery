@@ -30,7 +30,7 @@ export type MapHandle = {
 
 type Preview =
   | { type: "image"; path: string; bbox: BBox }
-  | { type: "tiles"; pathTemplate: string; bbox: BBox | null }
+  | { type: "tiles"; pathTemplate: string; tileSize: 256 | 512; maxZoom: number; fallbackPath: string | null; bbox: BBox | null }
   | null;
 
 const empty: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -96,7 +96,7 @@ export const MapCanvas = forwardRef<MapHandle, {
       center: [0, 20],
       zoom: 1.6,
       attributionControl: false,
-      maxZoom: 19,
+      maxZoom: 22,
     });
     map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-left");
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 120, unit: "metric" }), "bottom-left");
@@ -317,36 +317,46 @@ const previewKeys = new WeakMap<maplibregl.Map, string>();
 
 function applyPreview(map: maplibregl.Map, preview: Preview, opacity: number) {
   const key = preview ? JSON.stringify(preview) : "";
-  if (previewKeys.get(map) === key && map.getLayer("preview")) {
-    map.setPaintProperty("preview", "raster-opacity", opacity);
+  if (previewKeys.get(map) === key && (map.getLayer("preview") || map.getLayer("preview-fallback"))) {
+    if (map.getLayer("preview")) map.setPaintProperty("preview", "raster-opacity", opacity);
+    if (map.getLayer("preview-fallback")) map.setPaintProperty("preview-fallback", "raster-opacity", opacity);
     return;
   }
   previewKeys.set(map, key);
-  if (map.getLayer("preview")) map.removeLayer("preview");
-  if (map.getSource("preview")) map.removeSource("preview");
-  if (!preview) return;
-  if (preview.type === "image") {
-    const [west, south, east, north] = preview.bbox;
-    map.addSource("preview", {
-      type: "image",
-      url: preview.path,
-      coordinates: [
-        [west, north],
-        [east, north],
-        [east, south],
-        [west, south],
-      ],
-    });
-  } else {
-    map.addSource("preview", {
-      type: "raster",
-      tiles: [preview.pathTemplate],
-      tileSize: 256,
-      ...(preview.bbox ? { bounds: preview.bbox } : {}),
-    });
+  for (const id of ["preview", "preview-fallback"]) {
+    if (map.getLayer(id)) map.removeLayer(id);
+    if (map.getSource(id)) map.removeSource(id);
   }
+  if (!preview) return;
   const before = map.getLayer("footprints-line") ? "footprints-line" : undefined;
+  if (preview.type === "image") {
+    addImageOverlay(map, "preview", preview.path, preview.bbox, opacity, before);
+    return;
+  }
+  if (preview.fallbackPath && preview.bbox) addImageOverlay(map, "preview-fallback", preview.fallbackPath, preview.bbox, opacity, before);
+  map.addSource("preview", {
+    type: "raster",
+    tiles: [preview.pathTemplate],
+    tileSize: preview.tileSize,
+    maxzoom: preview.maxZoom,
+    ...(preview.bbox ? { bounds: preview.bbox } : {}),
+  });
   map.addLayer({ id: "preview", type: "raster", source: "preview", paint: { "raster-opacity": opacity, "raster-fade-duration": 0 } }, before);
+}
+
+function addImageOverlay(map: maplibregl.Map, id: string, url: string, bbox: BBox, opacity: number, before?: string) {
+  const [west, south, east, north] = bbox;
+  map.addSource(id, {
+    type: "image",
+    url,
+    coordinates: [
+      [west, north],
+      [east, north],
+      [east, south],
+      [west, south],
+    ],
+  });
+  map.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": opacity, "raster-fade-duration": 0 } }, before);
 }
 
 function setGeoJSON(map: maplibregl.Map, id: string, data: AreaGeometry | GeoJSON.Feature | GeoJSON.FeatureCollection | null) {
@@ -401,6 +411,15 @@ function readView(map: maplibregl.Map | null): { center: [number, number]; zoom:
 
 export function previewFromResult(preview: PreviewMode, bbox: BBox | null): Preview {
   if (preview.type === "image" && bbox) return { type: "image", path: preview.path, bbox };
-  if (preview.type === "tiles") return { type: "tiles", pathTemplate: preview.pathTemplate, bbox };
+  if (preview.type === "tiles") {
+    return {
+      type: "tiles",
+      pathTemplate: preview.pathTemplate,
+      tileSize: preview.tileSize,
+      maxZoom: preview.maxZoom,
+      fallbackPath: preview.fallbackPath,
+      bbox,
+    };
+  }
   return null;
 }

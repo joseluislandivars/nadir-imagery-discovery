@@ -7,6 +7,7 @@ import { eventToResult, eventsOverlapping, type MaxarEvent } from "@/lib/maxar";
 import { oamToResult, type OamRecord } from "@/lib/oam";
 import { sentinel1Resolution, stacItemToResult, type StacFeature, type StacSourceProfile } from "@/lib/stac";
 import type { AreaGeometry, ImageryResult, SearchRequest, SearchResponse, SourceStatus } from "@/lib/types";
+import { planetaryTileUrl, sentinelCogTileUrl } from "@/lib/tiles";
 import { isSafeItemId, resolvePublicHref } from "@/lib/urls";
 import { cachedItem, fetchJson, rememberItem, signPlanetaryComputer, withUpstream } from "@/lib/server/runtime";
 
@@ -160,19 +161,33 @@ export async function previewUpstream(source: string, item: string, signal?: Abo
   return href;
 }
 
-export function tileUpstream(
+export async function tileUpstream(
   source: string,
   item: string | null,
   root: string | null,
   z: number,
   x: number,
   y: number,
-): string {
+  signal?: AbortSignal,
+): Promise<string> {
   if (source === "landsat" && item && isSafeItemId(item)) {
-    return `https://planetarycomputer.microsoft.com/api/data/v1/collections/landsat-c2-l2/items/${encodeURIComponent(item)}/tiles/WebMercatorQuad/${z}/${x}/${y}@1x?assets=red&assets=green&assets=blue&color_formula=${encodeURIComponent(LANDSAT_FORMULA)}`;
+    return planetaryTileUrl(
+      "landsat-c2-l2",
+      item,
+      z,
+      x,
+      y,
+      `assets=red&assets=green&assets=blue&color_formula=${encodeURIComponent(LANDSAT_FORMULA)}`,
+    );
   }
   if (source === "naip" && item && isSafeItemId(item)) {
-    return `https://planetarycomputer.microsoft.com/api/data/v1/collections/naip/items/${encodeURIComponent(item)}/tiles/WebMercatorQuad/${z}/${x}/${y}@1x?assets=image&asset_bidx=${encodeURIComponent("image|1,2,3")}`;
+    return planetaryTileUrl("naip", item, z, x, y, `assets=image&asset_bidx=${encodeURIComponent("image|1,2,3")}`);
+  }
+  if (source === "sentinel-2" && item && isSafeItemId(item)) {
+    const feature = await loadStacItem(source, item, signal);
+    const href = resolvePublicHref(feature?.assets?.visual?.href);
+    if (!href) throw new AreaError("This scene has no true-color image.");
+    return sentinelCogTileUrl(href, z, x, y);
   }
   if (source === "aerial" && root) {
     return `https://tiles.openaerialmap.org/${root}/${z}/${x}/${y}.png`;

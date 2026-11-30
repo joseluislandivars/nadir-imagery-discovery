@@ -1,13 +1,30 @@
 import { CATALOGS, type Catalog } from "@/lib/catalog";
 import { formatCoordinates } from "@/lib/format";
-import type { ImageryResult } from "@/lib/types";
+import { geometryBBox } from "@/lib/geo";
+import type { AreaGeometry, ImageryResult, Position } from "@/lib/types";
 
-export function buildCommercialCards(center: [number, number] | null): ImageryResult[] {
-  return CATALOGS.filter((catalog) => catalog.role !== "search").map((catalog) => handoffCard(catalog, center));
+const PLANET_EXPLORER = "https://www.planet.com/explorer/";
+const PLANET_TYPES: Record<string, string[]> = {
+  planet: ["PSScene"],
+  skysat: ["SkySatCollect", "SkySatScene"],
+};
+
+export type PortalView = {
+  center: [number, number] | null;
+  zoom?: number | null;
+  geometry?: AreaGeometry | null;
+  from?: string | null;
+  to?: string | null;
+};
+
+export function buildCommercialCards(view: PortalView | [number, number] | null): ImageryResult[] {
+  const portal = normalizePortalView(view);
+  return CATALOGS.filter((catalog) => catalog.role !== "search").map((catalog) => handoffCard(catalog, portal));
 }
 
-function handoffCard(catalog: Catalog, center: [number, number] | null): ImageryResult {
+function handoffCard(catalog: Catalog, view: PortalView): ImageryResult {
   const quote = catalog.role === "quote";
+  const center = view.center;
   const where = center ? formatCoordinates(center[1], center[0]) : "No area selected";
   return {
     id: catalog.id,
@@ -44,7 +61,7 @@ function handoffCard(catalog: Catalog, center: [number, number] | null): Imagery
       ? "A purchase, subscription, or provider account is required. Nadir cannot download this imagery."
       : "Download from the provider after you sign in with your own free account. Nadir cannot fetch the file for you.",
     assets: [],
-    externalUrl: portalHref(catalog, center),
+    externalUrl: portalHref(catalog, view),
     externalLabel: catalog.portalLabel ?? "Open provider",
     extras: [
       { label: "Area to take with you", value: where },
@@ -64,14 +81,79 @@ function handoffCard(catalog: Catalog, center: [number, number] | null): Imagery
   };
 }
 
-function portalHref(catalog: Catalog, center: [number, number] | null): string | null {
+function portalHref(catalog: Catalog, view: PortalView): string | null {
+  if (catalog.id === "planet" || catalog.id === "skysat") return planetExplorerHref(catalog.id, view);
   if (!catalog.portalUrl) return null;
-  if (catalog.id === "copernicus-dataspace" && center) {
+  if (catalog.id === "copernicus-dataspace" && view.center) {
     const url = new URL(catalog.portalUrl);
     url.searchParams.set("zoom", "11");
-    url.searchParams.set("lat", center[1].toFixed(5));
-    url.searchParams.set("lng", center[0].toFixed(5));
+    url.searchParams.set("lat", view.center[1].toFixed(5));
+    url.searchParams.set("lng", view.center[0].toFixed(5));
     return url.toString();
   }
   return catalog.portalUrl;
+}
+
+function normalizePortalView(view: PortalView | [number, number] | null): PortalView {
+  if (!view) return { center: null };
+  if (Array.isArray(view)) return { center: view };
+  return view;
+}
+
+/** Hash segments match Planet Explorer's live parser: key/value pairs after #/. */
+function planetExplorerHref(catalogId: string, view: PortalView): string {
+  const segments: string[] = [];
+  if (view.center) {
+    segments.push("center", `${view.center[0].toFixed(3)},${view.center[1].toFixed(3)}`);
+  }
+  if (view.zoom != null && Number.isFinite(view.zoom)) {
+    const zoom = Math.max(0, Math.min(22, Math.round(view.zoom * 100) / 100));
+    segments.push("zoom", String(zoom));
+  }
+  if (view.from && view.to && /^\d{4}-\d{2}-\d{2}$/.test(view.from) && /^\d{4}-\d{2}-\d{2}$/.test(view.to)) {
+    segments.push("dates", `${view.from}T00:00:00.000Z..${view.to}T23:59:59.999Z`);
+  }
+  const wkt = view.geometry ? planetWkt(view.geometry) : null;
+  if (wkt) segments.push("geometry", wkt);
+  const types = PLANET_TYPES[catalogId];
+  if (types) segments.push("types", types.join(","));
+  return `${PLANET_EXPLORER}#/${segments.map((segment) => encodeURIComponent(segment)).join("/")}`;
+}
+
+function planetWkt(geometry: AreaGeometry): string | null {
+  const full = geometryToWkt(geometry);
+  if (!full) return null;
+  if (full.length <= 1_500) return full;
+  const [west, south, east, north] = geometryBBox(geometry);
+  return geometryToWkt({
+    type: "Polygon",
+    coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]],
+  });
+}
+
+function geometryToWkt(geometry: AreaGeometry): string | null {
+  if (geometry.type === "Polygon") {
+    const rings = geometry.coordinates.filter((ring) => ring.length >= 4);
+    if (!rings.length) return null;
+    return `POLYGON(${rings.map(ringWkt).join(",")})`;
+  }
+  const polygons = geometry.coordinates.filter((polygon) => polygon[0] && polygon[0].length >= 4);
+  if (!polygons.length) return null;
+  return `MULTIPOLYGON(${polygons.map((polygon) => `(${polygon.map(ringWkt).join(",")})`).join(",")})`;
+}
+
+function ringWkt(ring: Position[]): string {
+  const closed = closeRing(ring);
+  return `(${closed.map(([lng, lat]) => `${trimCoord(lng)} ${trimCoord(lat)}`).join(",")})`;
+}
+
+function closeRing(ring: Position[]): Position[] {
+  const first = ring[0];
+  const last = ring[ring.length - 1];
+  if (!first || !last || (first[0] === last[0] && first[1] === last[1])) return ring;
+  return [...ring, first];
+}
+
+function trimCoord(value: number): string {
+  return String(Math.round(value * 1e6) / 1e6);
 }

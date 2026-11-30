@@ -109,18 +109,16 @@ function BasemapButton({ basemap, onBasemap }: { basemap: BasemapId; onBasemap: 
           </button>
         </PopoverTrigger>
       </Tooltip>
-      <PopoverContent align="start" className="w-72">
-        <p className="px-1 pb-2 text-xs font-medium text-muted">Reference map</p>
-        <div className="grid gap-1">
+      <PopoverContent align="start" className="w-40">
+        <div className="grid">
           {BASEMAP_LABELS.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => onBasemap(item.id)}
-              className={cn("rounded-xl px-2 py-2 text-left hover:bg-black/5", basemap === item.id && "bg-black/5")}
+              className={cn("rounded-lg px-2 py-1.5 text-left text-sm", basemap === item.id && "bg-black/5 font-medium")}
             >
-              <span className="block text-sm font-medium">{item.label}</span>
-              <span className="block text-xs text-muted">{item.detail}</span>
+              {item.label}
             </button>
           ))}
         </div>
@@ -143,10 +141,8 @@ function UploadButton({ onFile }: { onFile: (file: File) => void }) {
         </PopoverTrigger>
       </Tooltip>
       <PopoverContent align="start" className="w-80">
-        <p className="text-sm font-medium">Upload a boundary</p>
-        <p className="mt-1 text-xs leading-5 text-muted">
-          GeoJSON, KML, KMZ, or a zipped shapefile with the .shp, .dbf, .shx, and .prj files. The polygon is used as the search area.
-        </p>
+        <p className="text-sm font-medium">Boundary</p>
+        <p className="mt-1 text-xs text-muted">GeoJSON, KML, KMZ, or zipped shapefile.</p>
         <button
           type="button"
           className="mt-3 h-9 w-full rounded-full bg-blue text-sm font-medium text-white"

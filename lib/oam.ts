@@ -1,4 +1,5 @@
 import { formatAcquired, formatBytes, formatResolutionMeters } from "@/lib/format";
+import { nativeTileZoom } from "@/lib/tiles";
 import { bboxPolygon } from "@/lib/geo";
 import type { BBox, ImageryResult } from "@/lib/types";
 import { isOamTileRoot, isSafeHttpsUrl } from "@/lib/urls";
@@ -58,8 +59,11 @@ export function oamToResult(record: OamRecord): ImageryResult | null {
       ? {
           type: "tiles",
           pathTemplate: `/api/imagery/tiles?source=aerial&root=${encodeURIComponent(root)}&z={z}&x={x}&y={y}`,
+          tileSize: 256,
+          maxZoom: nativeTileZoom(resolution.meters, (bbox[1] + bbox[3]) / 2),
+          fallbackPath: null,
         }
-      : { type: "none", reason: "This upload has no public tile set." },
+      : { type: "none", reason: "No preview" },
     previewNote: root
       ? "Map tiles published with the upload. They are a preview, not a guarantee that the original file is the same resolution."
       : "No tile preview was published.",

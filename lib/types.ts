@@ -29,6 +29,10 @@ export type PreviewMode =
       type: "tiles";
       /** MapLibre template with {z}, {x}, and {y}. */
       pathTemplate: string;
+      tileSize: 256 | 512;
+      maxZoom: number;
+      /** Quick image shown until tiles arrive, or if the tile service fails. */
+      fallbackPath: string | null;
     }
   | {
       type: "none";
@@ -144,9 +148,9 @@ export type ShareState = {
   cloud: number | null;
   access: "all" | "free" | "paid" | null;
   item: string | null;
-  basemap: "satellite" | "cloudless" | "streets" | null;
+  basemap: "satellite" | "cloudless" | "streets" | "none" | null;
 };
 
 export type AccessFilter = "all" | "free" | "paid";
 export type ResultSort = "newest" | "sharpest" | "clearest";
-export type BasemapId = "satellite" | "cloudless" | "streets";
+export type BasemapId = "satellite" | "cloudless" | "streets" | "none";

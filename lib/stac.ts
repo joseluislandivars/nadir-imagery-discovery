@@ -1,6 +1,7 @@
 import { formatAcquired, formatCloudCover, formatResolutionMeters, mediaTypeLabel } from "@/lib/format";
 import { bboxPolygon, geometryBBox } from "@/lib/geo";
 import type { AreaGeometry, AssetLink, BBox, ImageryResult, PreviewMode } from "@/lib/types";
+import { nativeTileZoom } from "@/lib/tiles";
 import { isSafeHttpsUrl, isSafeItemId, resolvePublicHref } from "@/lib/urls";
 
 export type StacAsset = {
@@ -73,7 +74,7 @@ export function stacItemToResult(profile: StacSourceProfile, feature: StacFeatur
   const bbox = bboxOf(feature, footprint);
   const assets = collectAssets(profile, feature);
   const thumb = assets.find((asset) => asset.role === "browse");
-  const preview = previewOf(profile, feature.id, thumb);
+  const preview = previewOf(profile, feature, thumb, gsd);
   const hasFull = assets.some((asset) => asset.role === "full");
   return {
     id: `${profile.sourceId}:${feature.id}`,
@@ -153,11 +154,25 @@ function toAsset(
   };
 }
 
-function previewOf(profile: StacSourceProfile, itemId: string, thumb: AssetLink | undefined): PreviewMode {
-  if (profile.preview === "tiles") {
+function previewOf(
+  profile: StacSourceProfile,
+  feature: StacFeature,
+  thumb: AssetLink | undefined,
+  resolutionMeters: number | null,
+): PreviewMode {
+  const itemId = feature.id;
+  const tiles = profile.preview === "tiles" || (profile.sourceId === "sentinel-2" && Boolean(feature.assets?.visual?.href));
+  if (tiles) {
+    const latitude = ((feature.bbox?.[1] ?? 0) + (feature.bbox?.[3] ?? 0)) / 2;
+    const fallback = profile.preview === "tiles" || thumb?.href
+      ? `/api/imagery/preview?source=${encodeURIComponent(profile.sourceId)}&item=${encodeURIComponent(itemId)}`
+      : null;
     return {
       type: "tiles",
       pathTemplate: `/api/imagery/tiles?source=${encodeURIComponent(profile.sourceId)}&item=${encodeURIComponent(itemId)}&z={z}&x={x}&y={y}`,
+      tileSize: profile.sourceId === "sentinel-2" ? 256 : 512,
+      maxZoom: nativeTileZoom(resolutionMeters ?? profile.fallbackResolutionMeters, latitude),
+      fallbackPath: fallback,
     };
   }
   if (profile.preview === "thumbnail" && thumb?.href) {
@@ -167,7 +182,7 @@ function previewOf(profile: StacSourceProfile, itemId: string, thumb: AssetLink 
       placement: "bbox",
     };
   }
-  return { type: "none", reason: "The catalog did not publish a browse image for this scene." };
+  return { type: "none", reason: "No preview" };
 }
 
 function cardImageOf(profile: StacSourceProfile, itemId: string, thumb: AssetLink | undefined): string | null {
