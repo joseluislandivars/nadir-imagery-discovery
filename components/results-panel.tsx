@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn";
 import { formatAreaKm2, formatBytes } from "@/lib/format";
 import { areaKm2 } from "@/lib/geo";
 import { buildCommercialCards } from "@/lib/commercial";
-import { visibleScenes } from "@/lib/view-results";
+import { visibleScenes, withinCloudLimit } from "@/lib/view-results";
 import type { AccessFilter, Favorite, ImageryResult, ResultSort, SourceStatus } from "@/lib/types";
 import { Slider } from "@/components/ui/slider";
 
@@ -65,7 +65,7 @@ export function ResultsPanel({
   onSort: (value: ResultSort) => void;
   onSourceFocus: (id: string | null) => void;
   onDates: (dates: { from: string; to: string }) => void;
-  onCloud: (value: number) => void;
+  onCloud: (value: number, committed: boolean) => void;
   onToggleSource: (id: string) => void;
   onToggleFootprints: () => void;
   onSaveResult: (result: ImageryResult) => void;
@@ -76,11 +76,12 @@ export function ResultsPanel({
   areaSaved: boolean;
 }) {
   const handoffs = buildCommercialCards(center);
-  const selected =
+  const selectedCandidate =
     results.find((result) => result.id === selectedId) ??
     handoffs.find((result) => result.id === selectedId) ??
     null;
-  const scenes = visibleScenes(results, access, sourceFocus, sort);
+  const selected = selectedCandidate && withinCloudLimit(selectedCandidate, cloud) ? selectedCandidate : null;
+  const scenes = visibleScenes(results, access, sourceFocus, sort, cloud);
   const showHandoffs = sourceFocus == null || !CATALOG_BY_ID[sourceFocus]?.searchable;
   const accountCards = showHandoffs && access !== "paid" ? handoffs.filter((result) => result.priceKind === "free") : [];
   const quoteCards = showHandoffs && access !== "free" ? handoffs.filter((result) => result.priceKind === "quote") : [];
@@ -152,8 +153,17 @@ export function ResultsPanel({
             </div>
             <label className="mt-3 block text-xs text-muted">
               Cloud cover up to {cloud}%
-              <Slider thumbLabel="Maximum cloud cover" value={[cloud]} min={0} max={100} step={5} onValueCommit={(value) => onCloud(value[0] ?? cloud)} className="mt-2" />
-              <span className="mt-1 block">Applies to Sentinel-2 and Landsat on the next search. Radar, NAIP, and scenes with no cloud value stay in the list.</span>
+              <Slider
+                thumbLabel="Maximum cloud cover"
+                value={[cloud]}
+                min={0}
+                max={100}
+                step={5}
+                onValueChange={(value) => onCloud(value[0] ?? cloud, false)}
+                onValueCommit={(value) => onCloud(value[0] ?? cloud, true)}
+                className="mt-2"
+              />
+              <span className="mt-1 block">Hides Sentinel-2 and Landsat already loaded above this limit. Raising it searches again. Radar, NAIP, and scenes with no cloud value stay.</span>
             </label>
             <div className="mt-3 flex items-center gap-2">
               <label className="text-xs text-muted">
@@ -171,14 +181,20 @@ export function ResultsPanel({
             <div className="mt-3">
               <div className="mb-1 flex items-center justify-between">
                 <p className="text-xs font-medium text-muted">Sources</p>
-                <button type="button" className="text-xs font-medium text-blue" onClick={onToggleFootprints}>
-                  {showFootprints ? "Hide footprints" : "Show footprints"}
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={showFootprints}
+                  className={cn("text-xs font-medium", showFootprints ? "text-blue" : "text-muted")}
+                  onClick={onToggleFootprints}
+                >
+                  Show footprints
                 </button>
               </div>
               <div className="grid gap-1">
                 {CATALOGS.filter((catalog) => catalog.searchable).map((catalog) => {
                   const statusRow = sources.find((source) => source.id === catalog.id);
-                  const count = results.filter((result) => result.sourceId === catalog.id).length;
+                  const count = results.filter((result) => result.sourceId === catalog.id && withinCloudLimit(result, cloud)).length;
                   const enabled = enabledSources.includes(catalog.id);
                   return (
                     <div

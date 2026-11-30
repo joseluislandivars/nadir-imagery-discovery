@@ -6,6 +6,7 @@ import { BASEMAPS } from "@/components/map/basemaps";
 import { rectangleBetween } from "@/lib/files";
 import { geometryBBox } from "@/lib/geo";
 import { catalogColor } from "@/lib/catalog";
+import { mapFootprints } from "@/lib/view-results";
 import type { AreaGeometry, BBox, BasemapId, PreviewMode } from "@/lib/types";
 import "maplibre-gl/dist/maplibre-gl.css";
 
@@ -225,13 +226,14 @@ function syncOverlays(map: maplibregl.Map | null) {
   }
     ensureBase(map);
     const overlay = overlayRef.current;
+    const shownFootprints = mapFootprints(overlay.footprints, overlay.showFootprints);
     setGeoJSON(
       map,
       "footprints",
-      overlay.showFootprints
+      shownFootprints.length
         ? {
             type: "FeatureCollection",
-            features: overlay.footprints.map((footprint) => ({
+            features: shownFootprints.map((footprint) => ({
               type: "Feature",
               properties: {
                 color: catalogColor(footprint.sourceId),
@@ -254,7 +256,7 @@ function syncOverlays(map: maplibregl.Map | null) {
           }
         : null,
     );
-    const visibility = overlay.showFootprints ? "visible" : "none";
+    const visibility = shownFootprints.length > 0 ? "visible" : "none";
     map.setLayoutProperty("footprints-fill", "visibility", visibility);
     map.setLayoutProperty("footprints-line", "visibility", visibility);
     applyPreview(map, overlay.preview, overlay.opacity);

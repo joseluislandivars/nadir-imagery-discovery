@@ -11,7 +11,7 @@ import { readShare, writeShare } from "@/lib/share";
 import { stacItemToResult, type StacFeature, type StacSourceProfile } from "@/lib/stac";
 import type { BBox } from "@/lib/types";
 import { isSafeHttpsUrl, parseTileIndex, resolvePublicHref } from "@/lib/urls";
-import { visibleScenes } from "@/lib/view-results";
+import { mapFootprints, visibleScenes } from "@/lib/view-results";
 
 const sf = boxAround(-122.4194, 37.7749, 8);
 
@@ -169,6 +169,36 @@ describe("catalog normalization", () => {
     expect(visibleScenes([unknown, coarse, sharp], "all", null, "clearest").map((item) => item.id)).toEqual(["c", "a", "b"]);
     expect(visibleScenes([sharp], "paid", null, "newest")).toEqual([]);
   });
+
+  it("filters Sentinel-2 and Landsat at 0, 10, 40, and 100 percent cloud", () => {
+    const scenes = [
+      optical("clear", "sentinel-2", 0),
+      optical("s2-8", "sentinel-2", 8),
+      optical("s2-10", "sentinel-2", 10),
+      optical("s2-15", "sentinel-2", 15),
+      optical("ls-40", "landsat", 40),
+      optical("ls-40-1", "landsat", 40.1),
+      optical("ls-73", "landsat", 73),
+      optical("ls-unknown", "landsat", null),
+      optical("naip", "naip", null),
+      optical("s1", "sentinel-1", null),
+    ];
+    const ids = (max: number) => visibleScenes(scenes, "all", null, "newest", max).map((item) => item.id).sort();
+    expect(ids(0)).toEqual(["clear", "ls-unknown", "naip", "s1"]);
+    expect(ids(10)).toEqual(["clear", "ls-unknown", "naip", "s1", "s2-10", "s2-8"]);
+    expect(ids(40)).toEqual(["clear", "ls-40", "ls-unknown", "naip", "s1", "s2-10", "s2-15", "s2-8"]);
+    expect(ids(100)).toEqual(scenes.map((item) => item.id).sort());
+  });
+
+  it("keeps only the selected footprint when footprints are hidden", () => {
+    const footprints = [
+      { id: "a", selected: false },
+      { id: "b", selected: true },
+    ];
+    expect(mapFootprints(footprints, false)).toEqual([{ id: "b", selected: true }]);
+    expect(mapFootprints(footprints, true)).toEqual(footprints);
+    expect(mapFootprints([{ id: "a", selected: false }], false)).toEqual([]);
+  });
 });
 
 describe("open aerial, maxar, and geocoding", () => {
@@ -318,4 +348,8 @@ function scene(
     catalogLink: false,
     coverageNote: "Tile",
   };
+}
+
+function optical(id: string, sourceId: string, cloudCover: number | null) {
+  return { ...scene(id, { resolutionMeters: 10, cloudCover, acquiredAt: "2026-01-01T00:00:00Z" }), sourceId };
 }

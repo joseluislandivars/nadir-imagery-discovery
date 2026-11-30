@@ -36,7 +36,7 @@ Open http://127.0.0.1:3457. No API key is required. `npm test` runs the unit tes
 
 Each search returns up to 12 of the newest scenes per optical or radar catalog, and up to 8 overlapping Maxar events. A source can fail on its own; the others still appear, with the error named in the panel.
 
-The default date range is the last three years, so a recent NAIP flight is included. Presets cover 90 days, 1 year, 3 years, and 5 years. The maximum span is 10 years. Cloud cover defaults to 40% and applies only to the optical catalogs that publish it: Sentinel-2 and Landsat. Changing the dates or the cloud limit runs the search again. Radar, NAIP, OpenAerialMap, and scenes that omit cloud cover stay in the list. Sort the returned scenes by date, by resolution, or by cloud cover.
+The default date range is the last three years, so a recent NAIP flight is included. Presets cover 90 days, 1 year, 3 years, and 5 years. The maximum span is 10 years. Cloud cover defaults to 40% and applies only to Sentinel-2 and Landsat. Dragging the limit hides scenes already loaded that are cloudier, and raising it above that search runs the search again. Radar, NAIP, OpenAerialMap, and scenes that omit cloud cover stay in the list. Scene footprints stay hidden until Show footprints is on; the selected scene can still outline. Sort the returned scenes by date, by resolution, or by cloud cover.
 
 ## Portals that are linked, not searched
 

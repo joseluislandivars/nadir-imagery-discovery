@@ -19,6 +19,7 @@ import { parseAreaFile } from "@/lib/files";
 import { defaultDateRange, formatAreaKm2, formatCoordinates } from "@/lib/format";
 import { AreaError, areaKm2, bboxPolygon, boxAround, centroid, geometryBBox, MAX_AREA_KM2, validateAndCleanGeometry } from "@/lib/geo";
 import { readShare, writeShare } from "@/lib/share";
+import { withinCloudLimit } from "@/lib/view-results";
 import type {
   AccessFilter,
   AreaGeometry,
@@ -59,6 +60,9 @@ export function DiscoverApp() {
   const requestId = useRef(0);
   const searchAbort = useRef<AbortController | null>(null);
   const filtersRef = useRef<Filters>({ dates: startup.dates, cloud: startup.cloud, sources: SEARCHABLE_IDS });
+  const loadedCloud = useRef(startup.cloud);
+  const cloudTimer = useRef<number | null>(null);
+  const cloudSearch = useRef(false);
   const viewPrefs = useRef<{ access: AccessFilter; basemap: BasemapId }>({
     access: startup.access,
     basemap: startup.basemap,
@@ -93,13 +97,17 @@ export function DiscoverApp() {
     zoom: 1.6,
     bounds: [-180, -60, 180, 80],
   });
-  const [showFootprints, setShowFootprints] = useState(true);
+  const [showFootprints, setShowFootprints] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [sharePath, setSharePath] = useState("");
   const [shareNote, setShareNote] = useState("");
   const [copied, setCopied] = useState(false);
+  const geometryRef = useRef(geometry);
+  const selectedIdRef = useRef(selectedId);
   viewPrefs.current = { access, basemap };
+  geometryRef.current = geometry;
+  selectedIdRef.current = selectedId;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -114,6 +122,12 @@ export function DiscoverApp() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (cloudTimer.current != null) window.clearTimeout(cloudTimer.current);
+    };
   }, []);
 
   function syncAddress(nextGeometry: AreaGeometry, item: string | null) {
@@ -160,7 +174,7 @@ export function DiscoverApp() {
     void runSearch(share.geometry, share.item);
   }
 
-  async function runSearch(nextGeometry: AreaGeometry, selectId?: string | null) {
+  async function runSearch(nextGeometry: AreaGeometry, selectId?: string | null, merge = false) {
     const id = ++requestId.current;
     searchAbort.current?.abort();
     const controller = new AbortController();
@@ -194,13 +208,16 @@ export function DiscoverApp() {
       const body = (await response.json()) as SearchResponse & { error?: string };
       if (id !== requestId.current) return;
       if (!response.ok) throw new Error(body.error || "The imagery search failed.");
-      setResults(body.results);
+      setResults((current) => (merge ? mergeResults(current, body.results) : body.results));
       setSources(body.sources);
       setStatus("ready");
+      loadedCloud.current = filters.cloud;
+      cloudSearch.current = false;
       syncAddress(nextGeometry, selectId ?? null);
       if (selectId) await revealItem(selectId, body.results);
     } catch (caught) {
       if (controller.signal.aborted || id !== requestId.current) return;
+      cloudSearch.current = false;
       setStatus("error");
       setResults([]);
       setError(caught instanceof Error ? caught.message : "The imagery search failed.");
@@ -300,6 +317,28 @@ export function DiscoverApp() {
   function rerun(patch: Partial<Filters>) {
     updateFilters(patch);
     if (geometry) void runSearch(geometry, selectedId);
+  }
+
+  function adjustCloud(value: number, immediate: boolean) {
+    updateFilters({ cloud: value });
+    if (cloudTimer.current != null) window.clearTimeout(cloudTimer.current);
+    const area = geometry;
+    if (!area || value <= loadedCloud.current) {
+      if (cloudSearch.current) {
+        searchAbort.current?.abort();
+        cloudSearch.current = false;
+        setStatus((current) => (current === "loading" ? "ready" : current));
+      }
+      return;
+    }
+    const start = () => {
+      const area = geometryRef.current;
+      if (!area || filtersRef.current.cloud <= loadedCloud.current) return;
+      cloudSearch.current = true;
+      void runSearch(area, selectedIdRef.current, true);
+    };
+    if (immediate) start();
+    else cloudTimer.current = window.setTimeout(start, 250);
   }
 
   function toggleSource(id: string) {
@@ -415,10 +454,11 @@ export function DiscoverApp() {
     }
   }
 
-  const selected = findSelected(results, view.center, selectedId);
+  const selectedCandidate = findSelected(results, view.center, selectedId);
+  const selected = selectedCandidate && withinCloudLimit(selectedCandidate, cloud) ? selectedCandidate : null;
   const preview = !previewHidden && selected && !previewFailed ? previewFromResult(selected.preview, selected.bbox) : null;
   const footprints: MapFootprint[] = results
-    .filter((result) => result.footprint)
+    .filter((result) => result.footprint && withinCloudLimit(result, cloud))
     .map((result) => ({
       id: result.id,
       sourceId: result.sourceId,
@@ -597,7 +637,7 @@ export function DiscoverApp() {
               onSort={setSort}
               onSourceFocus={setSourceFocus}
               onDates={(next) => rerun({ dates: next })}
-              onCloud={(value) => rerun({ cloud: value })}
+              onCloud={adjustCloud}
               onToggleSource={toggleSource}
               onToggleFootprints={() => setShowFootprints((value) => !value)}
               onSaveResult={saveResult}
@@ -628,6 +668,12 @@ export function DiscoverApp() {
       </main>
     </TooltipProvider>
   );
+}
+
+function mergeResults(current: ImageryResult[], incoming: ImageryResult[]): ImageryResult[] {
+  const merged = new Map(current.map((result) => [result.id, result]));
+  for (const result of incoming) merged.set(result.id, result);
+  return [...merged.values()];
 }
 
 function findSelected(results: ImageryResult[], center: [number, number], id: string | null): ImageryResult | null {
