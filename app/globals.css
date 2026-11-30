@@ -23,16 +23,39 @@ body {
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
+  -webkit-tap-highlight-color: transparent;
 }
 
 button {
   cursor: pointer;
 }
 
-:focus-visible {
-  outline: 2px solid #0071e3;
+:focus {
+  outline: none;
+}
+
+input:focus,
+input:focus-visible,
+textarea:focus,
+textarea:focus-visible,
+[role="combobox"]:focus,
+[role="combobox"]:focus-visible {
+  outline: none;
+}
+
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+[role="button"]:focus-visible,
+[role="switch"]:focus-visible,
+[role="checkbox"]:focus-visible,
+[role="option"]:focus-visible,
+[role="slider"]:focus-visible {
+  outline: 1px solid rgba(60, 60, 67, 0.45);
   outline-offset: 2px;
 }
 

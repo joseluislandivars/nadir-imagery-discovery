@@ -1,5 +1,5 @@
 import { bboxPolygon, geometryBBox, isRectangle, validateAndCleanGeometry } from "@/lib/geo";
-import type { AreaGeometry, BBox, BasemapId, Position, ShareState } from "@/lib/types";
+import type { AreaGeometry, BBox, BasemapId, Position, SearchMatch, ShareState } from "@/lib/types";
 
 const MAX_SHARE_LENGTH = 6_000;
 
@@ -14,6 +14,8 @@ export function writeShare(state: {
   access?: "all" | "free" | "paid" | null;
   item?: string | null;
   basemap?: BasemapId | null;
+  match?: SearchMatch | null;
+  point?: [number, number] | null;
 }): { path: string; geometrySimplified: boolean } {
   const params = new URLSearchParams();
   params.set("lat", round(state.lat, 5));
@@ -42,6 +44,8 @@ export function writeShare(state: {
   if (state.access && state.access !== "all") params.set("access", state.access);
   if (state.item) params.set("item", state.item);
   if (state.basemap && state.basemap !== "satellite") params.set("base", state.basemap);
+  if (state.point) params.set("point", `${round(state.point[1], 5)},${round(state.point[0], 5)}`);
+  if (state.match === "polygon") params.set("match", "polygon");
   return { path: `/?${params.toString()}`, geometrySimplified };
 }
 
@@ -69,12 +73,16 @@ export function readShare(search: string): ShareState | null {
   const access = params.get("access");
   const basemap = params.get("base");
   const cloud = numberIn(params.get("cloud"), 0, 100);
+  const point = parsePoint(params.get("point"));
+  const match: SearchMatch = point ? "point" : params.get("match") === "polygon" || (poly != null && !geometrySimplified) ? "polygon" : "area";
   return {
     lat,
     lng,
     zoom,
     geometry,
     geometrySimplified,
+    match,
+    point,
     from: dateOrNull(params.get("from")),
     to: dateOrNull(params.get("to")),
     cloud,
@@ -103,6 +111,15 @@ function decodeGeometry(value: string): AreaGeometry {
   );
   if (polygons.length === 1 && polygons[0]) return { type: "Polygon", coordinates: polygons[0] };
   return { type: "MultiPolygon", coordinates: polygons };
+}
+
+function parsePoint(value: string | null): [number, number] | null {
+  if (!value) return null;
+  const [latRaw, lngRaw] = value.split(",");
+  const lat = numberIn(latRaw ?? null, -90, 90);
+  const lng = numberIn(lngRaw ?? null, -180, 180);
+  if (lat == null || lng == null) return null;
+  return [lng, lat];
 }
 
 function parseBBox(value: string | null): BBox | null {

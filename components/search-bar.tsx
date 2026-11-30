@@ -95,7 +95,7 @@ export function SearchBar({
           aria-controls={listId}
           aria-autocomplete="list"
           placeholder="Search places or coordinates"
-          className="h-full w-full bg-transparent text-[15px] outline-none placeholder:text-[#8e8e93]"
+          className="search-field h-full w-full bg-transparent text-[15px] outline-none placeholder:text-[#8e8e93]"
           onChange={(event) => {
             const next = event.target.value;
             chosenQuery.current = null;

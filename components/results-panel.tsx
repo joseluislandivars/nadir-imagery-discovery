@@ -30,6 +30,7 @@ export function ResultsPanel({
   center,
   zoom,
   geometry,
+  pointSearch,
   onClose,
   onSelect,
   onAccess,
@@ -64,6 +65,7 @@ export function ResultsPanel({
   center: [number, number] | null;
   zoom: number | null;
   geometry: AreaGeometry | null;
+  pointSearch: boolean;
   onClose: () => void;
   onSelect: (id: string | null) => void;
   onAccess: (value: AccessFilter) => void;
@@ -86,7 +88,7 @@ export function ResultsPanel({
     handoffs.find((result) => result.id === selectedId) ??
     null;
   const selected = selectedCandidate && withinCloudLimit(selectedCandidate, cloud) ? selectedCandidate : null;
-  const scenes = visibleScenes(results, access, sourceFocus, sort, cloud);
+  const scenes = visibleScenes(results, access, sourceFocus, sort, cloud, { geometry, point: pointSearch });
   const showHandoffs = sourceFocus == null || !CATALOG_BY_ID[sourceFocus]?.searchable;
   const accountCards = showHandoffs && access !== "paid" ? handoffs.filter((result) => result.priceKind === "free") : [];
   const quoteCards = showHandoffs && access !== "free" ? handoffs.filter((result) => result.priceKind === "quote") : [];
@@ -175,6 +177,7 @@ export function ResultsPanel({
                 <select value={sort} onChange={(event) => onSort(event.target.value as ResultSort)} className="mt-1 h-9 rounded-lg border border-black/10 bg-white px-2 text-sm text-ink">
                   <option value="newest">Date, newest</option>
                   <option value="sharpest">Resolution, finest</option>
+                  <option value="overlap">Overlap</option>
                   <option value="clearest">Cloud cover, clearest</option>
                 </select>
               </label>
