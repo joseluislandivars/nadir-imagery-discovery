@@ -23,7 +23,7 @@ export type MapHandle = {
   zoomIn: () => void;
   zoomOut: () => void;
   showLocation: (lng: number, lat: number) => void;
-  fit: (bbox: BBox) => void;
+  fit: (bbox: BBox, maxZoom?: number) => void;
   fly: (lng: number, lat: number, zoom?: number) => void;
   getView: () => { center: [number, number]; zoom: number; bounds: BBox };
 };
@@ -73,11 +73,11 @@ export const MapCanvas = forwardRef<MapHandle, {
   useImperativeHandle(ref, () => ({
     zoomIn: () => mapRef.current?.zoomIn(),
     zoomOut: () => mapRef.current?.zoomOut(),
-    fit: (bbox) => fitBounds(mapRef.current, bbox),
+    fit: (bbox, maxZoom) => fitBounds(mapRef.current, bbox, maxZoom),
     fly: (lng, lat, zoom = 12) => {
       const map = mapRef.current;
       if (!map) return;
-      whenStyleReady(map, () => map.flyTo({ center: [lng, lat], zoom, essential: true }));
+      whenStyleReady(map, () => map.jumpTo({ center: [lng, lat], zoom }));
     },
     getView: () => readView(mapRef.current),
     showLocation: (lng, lat) => {
@@ -373,12 +373,24 @@ function setGeoJSON(map: maplibregl.Map, id: string, data: AreaGeometry | GeoJSO
   source.setData(data);
 }
 
+const cameraGeneration = new WeakMap<maplibregl.Map, number>();
+
 function whenStyleReady(map: maplibregl.Map, run: () => void) {
-  if (map.isStyleLoaded()) run();
-  else map.once("style.load", run);
+  const generation = (cameraGeneration.get(map) ?? 0) + 1;
+  cameraGeneration.set(map, generation);
+  const finish = () => {
+    if (cameraGeneration.get(map) !== generation) return;
+    run();
+  };
+  if (map.isStyleLoaded()) {
+    finish();
+    return;
+  }
+  map.once("style.load", finish);
+  map.once("idle", finish);
 }
 
-function fitBounds(map: maplibregl.Map | null, bbox: BBox) {
+function fitBounds(map: maplibregl.Map | null, bbox: BBox, maxZoom = 15) {
   if (!map) return;
   whenStyleReady(map, () => {
     const mobile = window.innerWidth < 768;
@@ -392,7 +404,7 @@ function fitBounds(map: maplibregl.Map | null, bbox: BBox) {
         ? { top: 150, bottom: 300, left: 28, right: 28 }
         : { top: 80, bottom: 70, left: 90, right: 460 },
       duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 700,
-      maxZoom: 15,
+      maxZoom,
     },
     );
   });

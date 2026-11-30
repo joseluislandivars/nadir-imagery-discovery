@@ -2,7 +2,7 @@ import "server-only";
 
 import maxarIndex from "@/data/maxar-events.json";
 import { LIMITATIONS, SEARCHABLE_IDS } from "@/lib/catalog";
-import { AreaError, geometryBBox } from "@/lib/geo";
+import { AreaError, geometriesIntersect, geometryBBox, geometryContainsPoint } from "@/lib/geo";
 import { eventToResult, eventsOverlapping, type MaxarEvent } from "@/lib/maxar";
 import { oamToResult, type OamRecord } from "@/lib/oam";
 import { sentinel1Resolution, stacItemToResult, type StacFeature, type StacSourceProfile } from "@/lib/stac";
@@ -117,7 +117,13 @@ export async function searchImagery(request: SearchRequest, signal?: AbortSignal
     sources.map(async (id) => {
       try {
         const hit = await withUpstream(() => searchSource(id, request, signal));
-        return { id, ok: true as const, ...hit };
+        const results = hit.results.filter((result) => footprintMatches(result, request));
+        return {
+          id,
+          ok: true as const,
+          results,
+          status: { ...hit.status, returned: results.length, message: filteredMessage(hit.status.message, results.length, request) },
+        };
       } catch (error) {
         const status: SourceStatus = {
           id,
@@ -169,6 +175,7 @@ export async function tileUpstream(
   x: number,
   y: number,
   signal?: AbortSignal,
+  ext?: string | null,
 ): Promise<string> {
   if (source === "landsat" && item && isSafeItemId(item)) {
     return planetaryTileUrl(
@@ -190,7 +197,8 @@ export async function tileUpstream(
     return sentinelCogTileUrl(href, z, x, y);
   }
   if (source === "aerial" && root) {
-    return `https://tiles.openaerialmap.org/${root}/${z}/${x}/${y}.png`;
+    const suffix = ext && /^(png|jpe?g|webp)$/.test(ext) ? `.${ext}` : "";
+    return `https://tiles.openaerialmap.org/${root}/${z}/${x}/${y}${suffix}`;
   }
   throw new AreaError("This catalog has no map tiles.");
 }
@@ -355,6 +363,21 @@ function searchMaxar(request: SearchRequest): { results: ImageryResult[]; status
 
 function maxarEvents(): MaxarEvent[] {
   return maxarIndex.events as MaxarEvent[];
+}
+
+function footprintMatches(result: ImageryResult, request: SearchRequest): boolean {
+  if (request.match === "point" && request.point) {
+    return result.footprint != null && geometryContainsPoint(result.footprint, request.point[0], request.point[1]);
+  }
+  if (request.match === "polygon") {
+    return result.footprint != null && geometriesIntersect(request.geometry, result.footprint);
+  }
+  return true;
+}
+
+function filteredMessage(message: string | null, returned: number, request: SearchRequest): string | null {
+  if (!request.match || returned > 0 || !message?.startsWith("Showing the")) return message;
+  return null;
 }
 
 function maxarGeneratedAt(): string {

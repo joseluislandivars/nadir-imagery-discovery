@@ -112,6 +112,9 @@ export type SearchRequest = {
   to: string;
   cloudCoverMax: number | null;
   sources?: string[];
+  match?: "point" | "polygon";
+  /** Longitude, latitude. Set when match is point. */
+  point?: [number, number];
 };
 
 export type PlaceSuggestion = {
@@ -143,6 +146,8 @@ export type ShareState = {
   zoom: number;
   geometry: AreaGeometry | null;
   geometrySimplified: boolean;
+  match: SearchMatch;
+  point: [number, number] | null;
   from: string | null;
   to: string | null;
   cloud: number | null;
@@ -152,5 +157,7 @@ export type ShareState = {
 };
 
 export type AccessFilter = "all" | "free" | "paid";
-export type ResultSort = "newest" | "sharpest" | "clearest";
+export type ResultSort = "newest" | "sharpest" | "overlap" | "clearest";
+
+export type SearchMatch = "area" | "point" | "polygon";
 export type BasemapId = "satellite" | "cloudless" | "streets" | "none";

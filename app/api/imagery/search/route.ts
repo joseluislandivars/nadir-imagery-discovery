@@ -12,6 +12,8 @@ const schema = z.object({
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   cloudCoverMax: z.number().min(0).max(100).nullable(),
   sources: z.array(z.string().regex(/^[a-z0-9-]{1,40}$/)).max(12).optional(),
+  match: z.enum(["point", "polygon"]).optional(),
+  point: z.tuple([z.number().gte(-180).lte(180), z.number().gte(-90).lte(90)]).optional(),
 });
 
 export async function POST(request: Request) {
@@ -34,6 +36,9 @@ export async function POST(request: Request) {
   if (parsed.data.from < "1980-01-01" || parsed.data.to > "2100-01-01") {
     return jsonError("Those dates are outside the range Nadir can search.", 400);
   }
+  if (parsed.data.match === "point" && !parsed.data.point) {
+    return jsonError("The search needs a polygon, a start date, and an end date.", 400);
+  }
   try {
     const geometry = validateAndCleanGeometry(parsed.data.geometry);
     const requestBody = { ...parsed.data, geometry };
@@ -55,6 +60,8 @@ function cacheKey(body: {
   to: string;
   cloudCoverMax: number | null;
   sources?: string[];
+  match?: "point" | "polygon";
+  point?: [number, number];
 }): string {
   const bbox = geometryBBox(body.geometry as never).map((value) => Math.round(value * 1_000) / 1_000);
   return JSON.stringify({
@@ -64,6 +71,8 @@ function cacheKey(body: {
     to: body.to,
     cloud: body.cloudCoverMax,
     sources: [...(body.sources ?? [])].sort(),
+    match: body.match ?? "area",
+    point: body.point ?? null,
   });
 }
 

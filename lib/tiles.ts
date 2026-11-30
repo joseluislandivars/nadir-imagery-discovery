@@ -10,6 +10,12 @@ export function nativeTileZoom(resolutionMeters: number | null, latitude: number
   return Math.max(8, Math.min(22, Math.round(zoom) + 1));
 }
 
+/** Map zoom where the scene is about one screen pixel per ground sample, capped so a tiny upload fills the view. */
+export function nativeMapZoom(resolutionMeters: number | null, latitude: number): number {
+  if (!resolutionMeters || resolutionMeters <= 0) return 15;
+  return Math.max(10, Math.min(20, nativeTileZoom(resolutionMeters, latitude) - 1));
+}
+
 export function sentinelCogTileUrl(href: string, z: number, x: number, y: number): string {
   const params = new URLSearchParams({ url: href });
   return `${TITILER}/${z}/${x}/${y}.png?${params.toString()}`;

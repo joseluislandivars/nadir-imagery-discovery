@@ -18,9 +18,9 @@ import { sceneAccountLink } from "@/lib/portals";
 import { loadFavorites, storeFavorites } from "@/lib/favorites";
 import { parseAreaFile } from "@/lib/files";
 import { defaultDateRange, formatAreaKm2, formatCoordinates } from "@/lib/format";
-import { AreaError, areaKm2, bboxPolygon, boxAround, centroid, geometryBBox, MAX_AREA_KM2, validateAndCleanGeometry } from "@/lib/geo";
+import { AreaError, areaKm2, bboxPolygon, boxAround, centroid, geometryBBox, MAX_AREA_KM2, pointSearchGeometry, validateAndCleanGeometry } from "@/lib/geo";
 import { requestDeviceLocation } from "@/lib/locate";
-import { fullFileHref } from "@/lib/tiles";
+import { fullFileHref, nativeMapZoom } from "@/lib/tiles";
 import { readShare, writeShare } from "@/lib/share";
 import { withinCloudLimit } from "@/lib/view-results";
 import type {
@@ -32,6 +32,7 @@ import type {
   ImageryResult,
   PlaceSuggestion,
   ResultSort,
+  SearchMatch,
   SearchResponse,
   SourceStatus,
 } from "@/lib/types";
@@ -88,6 +89,9 @@ export function DiscoverApp() {
   const [panelMode, setPanelMode] = useState<"results" | "favorites">("results");
   const [access, setAccess] = useState<AccessFilter>(startup.access);
   const [sort, setSort] = useState<ResultSort>("newest");
+  const [searchKind, setSearchKind] = useState<SearchMatch>(startup.share?.match ?? "area");
+  const searchKindRef = useRef<SearchMatch>(startup.share?.match ?? "area");
+  const focusPoint = useRef<[number, number] | null>(startup.share?.point ?? null);
   const [sourceFocus, setSourceFocus] = useState<string | null>(null);
   const [dates, setDates] = useState(startup.dates);
   const [cloud, setCloud] = useState(startup.cloud);
@@ -133,14 +137,23 @@ export function DiscoverApp() {
     };
   }, []);
 
-  function syncAddress(nextGeometry: AreaGeometry, item: string | null) {
+  function syncAddress(
+    nextGeometry: AreaGeometry,
+    item: string | null,
+    camera?: { lng: number; lat: number; zoom: number },
+  ) {
     const viewNow = mapRef.current?.getView();
-    const center = viewNow?.center ?? centroid(nextGeometry);
+    const untouched =
+      !viewNow ||
+      (Math.abs(viewNow.center[0]) < 1e-4 && Math.abs(viewNow.center[1] - 20) < 1e-4 && Math.abs(viewNow.zoom - 1.6) < 0.05);
+    const center = camera && untouched ? ([camera.lng, camera.lat] as [number, number]) : viewNow?.center ?? centroid(nextGeometry);
     const written = writeShare({
       lat: center[1],
       lng: center[0],
-      zoom: viewNow?.zoom ?? 11,
+      zoom: camera && untouched ? camera.zoom : viewNow?.zoom ?? camera?.zoom ?? 11,
       geometry: nextGeometry,
+      match: searchKindRef.current,
+      point: searchKindRef.current === "point" ? focusPoint.current : null,
       from: filtersRef.current.dates.from,
       to: filtersRef.current.dates.to,
       cloud: filtersRef.current.cloud,
@@ -167,17 +180,36 @@ export function DiscoverApp() {
       return;
     }
     consumedShare.current = true;
-    if (!share.geometry) {
-      mapRef.current.fly(share.lng, share.lat, share.zoom);
-      if (share.item) void revealItem(share.item, []);
+    const camera = { lng: share.lng, lat: share.lat, zoom: share.zoom };
+    if (share.point || !share.geometry) {
+      const lng = share.point?.[0] ?? share.lng;
+      const lat = share.point?.[1] ?? share.lat;
+      const geometry = pointSearchGeometry(lng, lat);
+      rememberSearchKind("point", [lng, lat]);
+      setPlaceLabel(formatCoordinates(lat, lng));
+      setGeometry(geometry);
+      mapRef.current.fly(camera.lng, camera.lat, camera.zoom);
+      void runSearch(geometry, share.item, false, camera);
       return;
     }
+    rememberSearchKind(share.match === "polygon" ? "polygon" : "area", null);
     setGeometry(share.geometry);
-    mapRef.current.fit(geometryBBox(share.geometry));
-    void runSearch(share.geometry, share.item);
+    mapRef.current.fly(camera.lng, camera.lat, camera.zoom);
+    void runSearch(share.geometry, share.item, false, camera);
   }
 
-  async function runSearch(nextGeometry: AreaGeometry, selectId?: string | null, merge = false) {
+  function rememberSearchKind(kind: SearchMatch, point: [number, number] | null) {
+    searchKindRef.current = kind;
+    focusPoint.current = point;
+    setSearchKind(kind);
+  }
+
+  async function runSearch(
+    nextGeometry: AreaGeometry,
+    selectId?: string | null,
+    merge = false,
+    camera?: { lng: number; lat: number; zoom: number },
+  ) {
     const id = ++requestId.current;
     searchAbort.current?.abort();
     const controller = new AbortController();
@@ -206,6 +238,11 @@ export function DiscoverApp() {
           to: filters.dates.to,
           cloudCoverMax: filters.cloud,
           sources: filters.sources,
+          ...(searchKindRef.current === "point" && focusPoint.current
+            ? { match: "point" as const, point: focusPoint.current }
+            : searchKindRef.current === "polygon"
+              ? { match: "polygon" as const }
+              : {}),
         }),
       });
       const body = (await response.json()) as SearchResponse & { error?: string };
@@ -216,7 +253,7 @@ export function DiscoverApp() {
       setStatus("ready");
       loadedCloud.current = filters.cloud;
       cloudSearch.current = false;
-      syncAddress(nextGeometry, selectId ?? null);
+      syncAddress(nextGeometry, selectId ?? null, camera);
       if (selectId) await revealItem(selectId, body.results);
     } catch (caught) {
       if (controller.signal.aborted || id !== requestId.current) return;
@@ -248,7 +285,8 @@ export function DiscoverApp() {
     setPreviewHidden(false);
   }
 
-  function applyArea(next: AreaGeometry, label: string | null, note: string | null) {
+  function applyArea(next: AreaGeometry, label: string | null, note: string | null, kind: SearchMatch = "area") {
+    rememberSearchKind(kind, null);
     setPlaceLabel(label);
     setNotice(note);
     setDrawMode(false);
@@ -281,13 +319,19 @@ export function DiscoverApp() {
   }
 
   function chooseCoordinate(lat: number, lng: number) {
-    applyArea(boxAround(lng, lat, 8), formatCoordinates(lat, lng), null);
+    const geometry = pointSearchGeometry(lng, lat);
+    rememberSearchKind("point", [lng, lat]);
+    setPlaceLabel(formatCoordinates(lat, lng));
+    setNotice(null);
+    setDrawMode(false);
+    mapRef.current?.fit(geometryBBox(geometry));
+    void runSearch(geometry);
   }
 
   async function chooseFile(file: File) {
     try {
       const parsed = await parseAreaFile(file);
-      applyArea(parsed.geometry, parsed.name ?? file.name, parsed.warning);
+      applyArea(parsed.geometry, parsed.name ?? file.name, parsed.warning, "polygon");
     } catch (caught) {
       toast.error(caught instanceof AreaError ? caught.message : "The file could not be read.");
     }
@@ -510,7 +554,7 @@ export function DiscoverApp() {
           sheetOpen={panelOpen}
           onDraw={(next) => {
             try {
-              applyArea(next, "Drawn area", null);
+              applyArea(next, "Drawn area", null, "polygon");
             } catch (caught) {
               toast.error(caught instanceof Error ? caught.message : "That rectangle cannot be searched.");
               setDrawMode(false);
@@ -644,11 +688,17 @@ export function DiscoverApp() {
               center={portalView.center}
               zoom={view.zoom}
               geometry={geometry}
+              pointSearch={searchKind === "point"}
               onClose={() => setPanelOpen(false)}
               onSelect={(id) => {
                 setSelectedId(id);
                 setPreviewHidden(false);
                 setPreviewFailed(false);
+                const result = results.find((item) => item.id === id);
+                if (result?.bbox) {
+                  const latitude = (result.bbox[1] + result.bbox[3]) / 2;
+                  mapRef.current?.fit(result.bbox, nativeMapZoom(result.resolutionMeters, latitude));
+                }
               }}
               onAccess={setAccess}
               onSort={setSort}

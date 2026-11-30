@@ -16,12 +16,14 @@ export async function GET(request: Request) {
   const source = url.searchParams.get("source") ?? "";
   const item = url.searchParams.get("item");
   const root = url.searchParams.get("root");
+  const ext = url.searchParams.get("ext") ?? "";
   const tile = parseTileIndex(url.searchParams.get("z"), url.searchParams.get("x"), url.searchParams.get("y"));
   if (!isCatalogId(source) || !tile) return jsonError("That map tile is not valid.", 400);
   if (item && !isSafeItemId(item)) return jsonError("That scene id is not valid.", 400);
   if (root && !isOamTileRoot(root)) return jsonError("That aerial tile path is not valid.", 400);
+  if (ext && !/^(png|jpe?g|webp)$/.test(ext)) return jsonError("That aerial tile type is not valid.", 400);
   try {
-    const upstream = await tileUpstream(source, item, root, tile.z, tile.x, tile.y, request.signal);
+    const upstream = await tileUpstream(source, item, root, tile.z, tile.x, tile.y, request.signal, ext);
     const image = await proxyImage(upstream, 2_000_000, request.signal);
     if (image.ok || image.status === 400) return image;
     return emptyTile();

@@ -42,15 +42,21 @@ export function copernicusBrowserUrl(target: PortalTarget, mission: "sentinel-2"
   return url.toString();
 }
 
-/** EarthExplorer criteria URL. The documented link carries an area, not a date range. */
+/**
+ * EarthExplorer criteria URL. A query string on /criteria is redirected to the
+ * homepage, which drops the area. The path form is the one the login return
+ * address keeps, so the area is still there after sign-in. Dates are not part
+ * of that documented link.
+ */
 export function earthExplorerUrl(target: PortalTarget): string {
   const filter = aoiFilter(target);
   if (!filter) return "https://earthexplorer.usgs.gov/";
-  const url = new URL(EARTH_EXPLORER);
-  url.searchParams.set("node", "EE");
-  url.searchParams.set("dataset_name", "landsat_ot_c2_l2");
-  url.searchParams.set("aoiFilter", filter);
-  return url.toString();
+  const params = new URLSearchParams({
+    node: "EE",
+    dataset_name: "landsat_ot_c2_l2",
+    aoiFilter: filter,
+  });
+  return `${EARTH_EXPLORER}/${params.toString()}`;
 }
 
 export function sceneAccountLink(result: {

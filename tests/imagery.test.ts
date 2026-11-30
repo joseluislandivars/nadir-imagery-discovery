@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildCommercialCards } from "@/lib/commercial";
 import { fromGeoJSONText, fromKmlText, parseAreaFile } from "@/lib/files";
 import { defaultDateRange, formatResolutionMeters } from "@/lib/format";
-import { AreaError, areaKm2, bboxPolygon, boxAround, interpretQuery, validateAndCleanGeometry } from "@/lib/geo";
+import { AreaError, areaKm2, bboxPolygon, boxAround, coveragePercent, geometriesIntersect, geometryContainsPoint, interpretQuery, pointSearchGeometry, validateAndCleanGeometry } from "@/lib/geo";
 import { eventToResult, eventsOverlapping, type MaxarEvent } from "@/lib/maxar";
 import { oamToResult } from "@/lib/oam";
 import { photonToPlace } from "@/lib/photon";
@@ -78,6 +78,19 @@ describe("share links", () => {
     expect(readShare(bare.path)?.basemap).toBe("none");
     expect(read?.cloud).toBe(40);
     expect(read?.geometry?.type).toBe("Polygon");
+    expect(read?.match).toBe("area");
+    const point = writeShare({
+      lat: 27.67,
+      lng: -97.75,
+      zoom: 14,
+      geometry: pointSearchGeometry(-97.75, 27.67),
+      match: "point",
+      point: [-97.75, 27.67],
+    });
+    const restored = readShare(point.path);
+    expect(restored?.match).toBe("point");
+    expect(restored?.point).toEqual([-97.75, 27.67]);
+    expect(decodeURIComponent(point.path)).toContain("point=27.67000,-97.75000");
   });
 
   it("shortens a polygon that would make a huge link", () => {
@@ -180,7 +193,8 @@ describe("catalog normalization", () => {
     expect(copernicus).toContain("datasetId=S2_L2A_CDAS");
     expect(copernicus).not.toContain("fromTime=");
     const usgs = decodeURIComponent(accounts.find((card) => card.id === "usgs-earthexplorer")?.externalUrl ?? "");
-    expect(usgs).toContain("https://earthexplorer.usgs.gov/criteria");
+    expect(usgs).toContain("https://earthexplorer.usgs.gov/criteria/node=EE");
+    expect(usgs).not.toContain("/criteria?");
     expect(usgs).toContain("dataset_name=landsat_ot_c2_l2");
     expect(usgs).toContain("[[37.70255,-122.51032],[37.70255,-122.32848],[37.84725,-122.32848],[37.84725,-122.51032],[37.70255,-122.51032]]");
     const planet = quotes.find((card) => card.id === "planet")?.externalUrl ?? "";
@@ -236,6 +250,41 @@ describe("catalog normalization", () => {
     expect(visibleScenes([unknown, coarse, sharp], "all", null, "sharpest").map((item) => item.id)).toEqual(["a", "c", "b"]);
     expect(visibleScenes([unknown, coarse, sharp], "all", null, "clearest").map((item) => item.id)).toEqual(["c", "a", "b"]);
     expect(visibleScenes([sharp], "paid", null, "newest")).toEqual([]);
+  });
+
+  it("sorts overlap by how much of the search area a footprint covers", () => {
+    const search = bboxPolygon([0, 0, 2, 2]);
+    const full = { ...scene("full", { resolutionMeters: 30, cloudCover: 10, acquiredAt: "2020-01-01T00:00:00Z" }), footprint: bboxPolygon([0, 0, 2, 2]) };
+    const half = { ...scene("half", { resolutionMeters: 0.5, cloudCover: 0, acquiredAt: "2026-01-01T00:00:00Z" }), footprint: bboxPolygon([0, 0, 1, 2]) };
+    const none = { ...scene("none", { resolutionMeters: 1, cloudCover: 0, acquiredAt: "2026-06-01T00:00:00Z" }), footprint: bboxPolygon([5, 5, 6, 6]) };
+    expect(visibleScenes([half, none, full], "all", null, "overlap", 100, { geometry: search, point: false }).map((item) => item.id)).toEqual([
+      "full",
+      "half",
+      "none",
+    ]);
+    expect(coveragePercent(search, full.footprint)).toBeGreaterThan(95);
+    expect(coveragePercent(search, half.footprint)).toBeGreaterThan(40);
+    expect(coveragePercent(search, half.footprint)).toBeLessThan(60);
+    const fine = scene("fine", { resolutionMeters: 0.6, cloudCover: 20, acquiredAt: "2020-01-01T00:00:00Z" });
+    const coarse = scene("coarse", { resolutionMeters: 30, cloudCover: 0, acquiredAt: "2026-01-01T00:00:00Z" });
+    expect(visibleScenes([coarse, fine], "all", null, "overlap", 100, { geometry: null, point: true }).map((item) => item.id)).toEqual(["fine", "coarse"]);
+  });
+
+  it("keeps a coordinate only when the footprint contains it, and a polygon only when it truly intersects", () => {
+    const footprint = bboxPolygon([0, 0, 2, 2]);
+    expect(geometryContainsPoint(footprint, 1, 1)).toBe(true);
+    expect(geometryContainsPoint(footprint, 3, 1)).toBe(false);
+    const beside = bboxPolygon([1.5, 1.5, 2.5, 2.5]);
+    const triangle = {
+      type: "Polygon" as const,
+      coordinates: [[[0.6, 1.6], [1.6, 1.6], [1.6, 0.6], [0.6, 1.6]] as [number, number][]],
+    };
+    expect(geometriesIntersect(footprint, beside)).toBe(true);
+    expect(geometriesIntersect(bboxPolygon([0, 0, 1, 1]), triangle)).toBe(false);
+    const buffer = pointSearchGeometry(-97.75, 27.67);
+    expect(areaKm2(buffer)).toBeGreaterThan(0.01);
+    expect(areaKm2(buffer)).toBeLessThan(1);
+    expect(geometryContainsPoint(buffer, -97.75, 27.67)).toBe(true);
   });
 
   it("filters Sentinel-2 and Landsat at 0, 10, 40, and 100 percent cloud", () => {
@@ -350,6 +399,22 @@ describe("open aerial, maxar, and geocoding", () => {
     expect(fine?.resolutionMeters).toBe(0.018);
     expect(fine?.resolutionLabel).toBe("0.02 m");
     expect(fine?.preview.type).toBe("tiles");
+    if (fine?.preview.type === "tiles") expect(fine.preview.pathTemplate).toContain("ext=png");
+    const current = oamToResult({
+      _id: "plaza",
+      title: "Plaza Entel",
+      gsd: 0.08,
+      bbox: [-63.16237, -17.726355, -63.159291, -17.724242],
+      properties: {
+        tms: "https://tiles.openaerialmap.org/69b6bf8cd23b32c8c4cb74b5/0/69b6bf8cd23b32c8c4cb74b6/{z}/{x}/{y}",
+      },
+    });
+    expect(current?.preview.type).toBe("tiles");
+    if (current?.preview.type === "tiles") {
+      expect(current.preview.pathTemplate).toContain("root=69b6bf8cd23b32c8c4cb74b5%2F0%2F69b6bf8cd23b32c8c4cb74b6");
+      expect(current.preview.pathTemplate).not.toContain("ext=");
+      expect(current.preview.maxZoom).toBeGreaterThanOrEqual(21);
+    }
     const odd = oamToResult({ title: "Odd", gsd: 50, bbox: [-122.4, 37.75, -122.38, 37.77] });
     expect(odd?.resolutionMeters).toBeNull();
     expect(odd?.resolutionLabel).toBe("Not provided");
@@ -369,6 +434,11 @@ describe("open aerial, maxar, and geocoding", () => {
     expect(eventsOverlapping([event], boxAround(-7.6, 33.5, 20), "2025-01-01", "2025-12-31")).toHaveLength(1);
     expect(eventsOverlapping([event], boxAround(-122.4, 37.7, 8), "2025-01-01", "2025-12-31")).toHaveLength(0);
     expect(eventsOverlapping([event], boxAround(-7.6, 33.5, 20), "2024-01-01", "2024-06-01")).toHaveLength(0);
+    const missesTheSquare = {
+      type: "Polygon" as const,
+      coordinates: [[[-9.2, 36], [-5.5, 36], [-5.5, 34.9], [-9.2, 36]] as [number, number][]],
+    };
+    expect(eventsOverlapping([event], missesTheSquare, "2025-01-01", "2025-12-31")).toHaveLength(0);
     const result = eventToResult(event);
     expect(result.resolutionMeters).toBeNull();
     expect(result.resolutionLabel).toBe("About 0.30–0.50 m");

@@ -277,6 +277,137 @@ function perpendicularDistance(point: Position, start: Position, end: Position):
   return Math.abs(dy * point[0] - dx * point[1] + end[0] * start[1] - end[1] * start[0]) / length;
 }
 
+/** Small box sent to catalogs for a coordinate search. Results are then kept only when the footprint contains the point. */
+export function pointSearchGeometry(lng: number, lat: number): GeoPolygon {
+  return boxAround(lng, lat, 0.2);
+}
+
+export function geometryContainsPoint(geometry: AreaGeometry, lng: number, lat: number): boolean {
+  const polygons = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
+  return polygons.some((polygon) => polygonContainsPoint(polygon, lng, lat));
+}
+
+export function geometriesIntersect(a: AreaGeometry, b: AreaGeometry): boolean {
+  if (!bboxesIntersect(geometryBBox(a), geometryBBox(b))) return false;
+  const left = a.type === "Polygon" ? [a.coordinates] : a.coordinates;
+  const right = b.type === "Polygon" ? [b.coordinates] : b.coordinates;
+  return left.some((polygon) => right.some((other) => polygonPairIntersects(polygon, other)));
+}
+
+/** Share of the search area that the scene footprint covers, from 0 to 100. */
+export function coveragePercent(search: AreaGeometry, footprint: AreaGeometry | null): number {
+  if (!footprint || !bboxesIntersect(geometryBBox(search), geometryBBox(footprint))) return 0;
+  const [west, south, east, north] = geometryBBox(search);
+  if (east - west < 1e-9 || north - south < 1e-9) {
+    return geometryContainsPoint(footprint, west, south) ? 100 : 0;
+  }
+  const steps = 24;
+  let inside = 0;
+  let covered = 0;
+  for (let y = 0; y < steps; y += 1) {
+    for (let x = 0; x < steps; x += 1) {
+      const lng = west + ((x + 0.5) / steps) * (east - west);
+      const lat = south + ((y + 0.5) / steps) * (north - south);
+      if (!geometryContainsPoint(search, lng, lat)) continue;
+      inside += 1;
+      if (geometryContainsPoint(footprint, lng, lat)) covered += 1;
+    }
+  }
+  if (inside === 0) return 0;
+  return (covered / inside) * 100;
+}
+
+function polygonContainsPoint(polygon: Position[][], lng: number, lat: number): boolean {
+  const [outer, ...holes] = polygon;
+  if (!outer || !ringContains(outer, lng, lat)) return false;
+  return !holes.some((hole) => ringContains(hole, lng, lat));
+}
+
+function ringContains(ring: Position[], lng: number, lat: number): boolean {
+  if (pointOnRing(ring, lng, lat)) return true;
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+    const current = ring[i];
+    const previous = ring[j];
+    if (!current || !previous) continue;
+    const crosses = current[1] > lat !== previous[1] > lat;
+    if (!crosses) continue;
+    const x = ((previous[0] - current[0]) * (lat - current[1])) / (previous[1] - current[1]) + current[0];
+    if (lng < x) inside = !inside;
+  }
+  return inside;
+}
+
+function pointOnRing(ring: Position[], lng: number, lat: number): boolean {
+  for (let i = 0; i < ring.length - 1; i += 1) {
+    const start = ring[i];
+    const end = ring[i + 1];
+    if (start && end && pointOnSegment(start, end, [lng, lat])) return true;
+  }
+  return false;
+}
+
+function polygonPairIntersects(a: Position[][], b: Position[][]): boolean {
+  const [aOuter, ...aHoles] = a;
+  const [bOuter, ...bHoles] = b;
+  if (!aOuter || !bOuter) return false;
+  if (ringsCross(aOuter, bOuter)) return true;
+  for (const hole of aHoles) if (ringsCross(hole, bOuter)) return true;
+  for (const hole of bHoles) if (ringsCross(aOuter, hole)) return true;
+  return (
+    vertexInside(aOuter, bOuter, bHoles) || vertexInside(bOuter, aOuter, aHoles)
+  );
+}
+
+function vertexInside(ring: Position[], outer: Position[], holes: Position[][]): boolean {
+  return ring.slice(0, -1).some((position) => {
+    return ringContains(outer, position[0], position[1]) && !holes.some((hole) => ringContains(hole, position[0], position[1]));
+  });
+}
+
+function ringsCross(a: Position[], b: Position[]): boolean {
+  for (let i = 0; i < a.length - 1; i += 1) {
+    const a0 = a[i];
+    const a1 = a[i + 1];
+    if (!a0 || !a1) continue;
+    for (let j = 0; j < b.length - 1; j += 1) {
+      const b0 = b[j];
+      const b1 = b[j + 1];
+      if (b0 && b1 && segmentsIntersect(a0, a1, b0, b1)) return true;
+    }
+  }
+  return false;
+}
+
+function segmentsIntersect(a: Position, b: Position, c: Position, d: Position): boolean {
+  const abC = orientation(a, b, c);
+  const abD = orientation(a, b, d);
+  const cdA = orientation(c, d, a);
+  const cdB = orientation(c, d, b);
+  if (abC !== abD && cdA !== cdB) return true;
+  if (abC === 0 && pointOnSegment(a, b, c)) return true;
+  if (abD === 0 && pointOnSegment(a, b, d)) return true;
+  if (cdA === 0 && pointOnSegment(c, d, a)) return true;
+  if (cdB === 0 && pointOnSegment(c, d, b)) return true;
+  return false;
+}
+
+function orientation(a: Position, b: Position, c: Position): number {
+  const value = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  if (Math.abs(value) < 1e-12) return 0;
+  return value > 0 ? 1 : -1;
+}
+
+function pointOnSegment(start: Position, end: Position, point: Position): boolean {
+  return (
+    point[0] <= Math.max(start[0], end[0]) + 1e-12 &&
+    point[0] >= Math.min(start[0], end[0]) - 1e-12 &&
+    point[1] <= Math.max(start[1], end[1]) + 1e-12 &&
+    point[1] >= Math.min(start[1], end[1]) - 1e-12 &&
+    orientation(start, end, point) === 0
+  );
+}
+
 function eachPosition(geometry: AreaGeometry): Position[] {
   const polygons = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
   const positions: Position[] = [];

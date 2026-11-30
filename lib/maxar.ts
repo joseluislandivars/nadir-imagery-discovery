@@ -1,4 +1,4 @@
-import { bboxPolygon, bboxesIntersect, geometryBBox } from "@/lib/geo";
+import { bboxPolygon, geometriesIntersect } from "@/lib/geo";
 import { formatAcquired } from "@/lib/format";
 import type { AreaGeometry, BBox, ImageryResult } from "@/lib/types";
 
@@ -18,8 +18,7 @@ export function eventsOverlapping(
   from: string,
   to: string,
 ): MaxarEvent[] {
-  const box = geometryBBox(geometry);
-  return events.filter((event) => bboxesIntersect(box, event.bbox) && datesOverlap(event, from, to));
+  return events.filter((event) => geometriesIntersect(geometry, bboxPolygon(event.bbox)) && datesOverlap(event, from, to));
 }
 
 export function eventToResult(event: MaxarEvent): ImageryResult {
