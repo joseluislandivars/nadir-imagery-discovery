@@ -1,0 +1,314 @@
+import JSZip from "jszip";
+import { describe, expect, it } from "vitest";
+import { buildCommercialCards } from "@/lib/commercial";
+import { fromGeoJSONText, fromKmlText, parseAreaFile } from "@/lib/files";
+import { defaultDateRange, formatResolutionMeters } from "@/lib/format";
+import { AreaError, areaKm2, bboxPolygon, boxAround, interpretQuery, validateAndCleanGeometry } from "@/lib/geo";
+import { eventToResult, eventsOverlapping, type MaxarEvent } from "@/lib/maxar";
+import { oamToResult } from "@/lib/oam";
+import { photonToPlace } from "@/lib/photon";
+import { readShare, writeShare } from "@/lib/share";
+import { stacItemToResult, type StacFeature, type StacSourceProfile } from "@/lib/stac";
+import type { BBox } from "@/lib/types";
+import { isSafeHttpsUrl, parseTileIndex, resolvePublicHref } from "@/lib/urls";
+import { visibleScenes } from "@/lib/view-results";
+
+const sf = boxAround(-122.4194, 37.7749, 8);
+
+describe("coordinates and area limits", () => {
+  it("reads latitude first, including hemisphere letters", () => {
+    expect(interpretQuery("37.7749, -122.4194")).toEqual({ type: "coordinates", lat: 37.7749, lng: -122.4194 });
+    expect(interpretQuery("37.7749 N, 122.4194 W")).toMatchObject({ type: "coordinates", lat: 37.7749, lng: -122.4194 });
+    expect(interpretQuery("hello")).toEqual({ type: "text" });
+    expect(interpretQuery("95, 10").type).toBe("invalid-coordinates");
+    expect(interpretQuery("37.7, 200").type).toBe("invalid-coordinates");
+  });
+
+  it("rejects areas outside the search limits", () => {
+    expect(areaKm2(sf)).toBeGreaterThan(100);
+    expect(areaKm2(sf)).toBeLessThan(400);
+    expect(validateAndCleanGeometry(sf).type).toBe("Polygon");
+    expect(() =>
+      validateAndCleanGeometry(bboxPolygon([-130, 20, 70, 55])),
+    ).toThrow(AreaError);
+    expect(() =>
+      validateAndCleanGeometry(bboxPolygon([-122.4194, 37.7749, -122.41935, 37.77495])),
+    ).toThrow(/too small/);
+  });
+});
+
+describe("resolution and dates", () => {
+  it("formats every resolution in meters", () => {
+    expect(formatResolutionMeters(0.6)).toBe("0.60 m");
+    expect(formatResolutionMeters(10)).toBe("10 m");
+    expect(formatResolutionMeters(30.4)).toBe("30.4 m");
+    expect(formatResolutionMeters(null)).toBe("Not provided");
+  });
+
+  it("defaults to a three-year window", () => {
+    const range = defaultDateRange(new Date("2026-11-30T12:00:00Z"));
+    expect(range).toEqual({ from: "2023-11-30", to: "2026-11-30" });
+  });
+});
+
+describe("share links", () => {
+  it("round-trips a rectangle, filters, and a scene", () => {
+    const written = writeShare({
+      lat: 37.7749,
+      lng: -122.4194,
+      zoom: 12,
+      geometry: sf,
+      from: "2024-01-01",
+      to: "2026-11-30",
+      cloud: 40,
+      access: "free",
+      item: "sentinel-2:S2A_T10SEG_20261111T185817_L2A",
+      basemap: "streets",
+    });
+    const read = readShare(written.path);
+    expect(written.geometrySimplified).toBe(false);
+    expect(read?.access).toBe("free");
+    expect(read?.item).toBe("sentinel-2:S2A_T10SEG_20261111T185817_L2A");
+    expect(read?.basemap).toBe("streets");
+    expect(read?.cloud).toBe(40);
+    expect(read?.geometry?.type).toBe("Polygon");
+  });
+
+  it("shortens a polygon that would make a huge link", () => {
+    const ring = Array.from({ length: 400 }, (_, index) => {
+      const lng = -122.5 + (index % 20) * 0.01;
+      const lat = 37.7 + Math.floor(index / 20) * 0.01;
+      return [lng, lat] as [number, number];
+    });
+    ring.push(ring[0]!);
+    const written = writeShare({
+      lat: 37.7,
+      lng: -122.5,
+      zoom: 10,
+      geometry: { type: "Polygon", coordinates: [ring] },
+    });
+    expect(written.geometrySimplified).toBe(true);
+    expect(written.path).toContain("simplified=1");
+    expect(readShare(written.path)?.geometrySimplified).toBe(true);
+  });
+});
+
+describe("catalog normalization", () => {
+  const profile: StacSourceProfile = {
+    sourceId: "sentinel-2",
+    providerName: "ESA Copernicus",
+    sourceName: "Sentinel-2 Collection 1 Level-2A",
+    collectionId: "sentinel-2-c1-l2a",
+    fallbackResolutionMeters: 10,
+    resolutionNote: "10 m true color.",
+    showTime: true,
+    cloudApplicable: true,
+    licenseName: "Copernicus Sentinel Data Legal Notice",
+    licenseUrl: "https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice",
+    licenseNote: "Free to use.",
+    coverageNote: "100 km tile.",
+    preview: "thumbnail",
+    downloads: "public",
+    hostLabel: "AWS",
+    fullResolutionNote: "The GeoTIFF is the full-resolution image.",
+    previewNote: "Browse JPEG fitted to the bounding box.",
+    shareAccessNote: "Public catalog.",
+  };
+
+  it("turns a STAC item into a free scene with a browse preview", () => {
+    const feature: StacFeature = {
+      id: "S2A_T10SEG_20261111T185817_L2A",
+      bbox: [-122.5, 37.5, -121.5, 38.5],
+      geometry: bboxPolygon([-122.5, 37.5, -121.5, 38.5]),
+      properties: { datetime: "2026-11-11T18:58:17Z", gsd: 10, "eo:cloud_cover": 3.76, platform: "sentinel-2a" },
+      assets: {
+        thumbnail: {
+          href: "https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com/example/L2A_PVI.jpg",
+          type: "image/jpeg",
+        },
+        visual: {
+          href: "https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com/example/TCI.tif",
+          type: "image/tiff",
+        },
+      },
+    };
+    const result = stacItemToResult(profile, feature);
+    expect(result?.priceKind).toBe("free");
+    expect(result?.resolutionLabel).toBe("10 m");
+    expect(result?.cloudCover).toBe(3.76);
+    expect(result?.preview.type).toBe("image");
+    expect(result?.assets.find((asset) => asset.id === "visual")?.href).toContain("TCI.tif");
+    expect(result?.licenseName).toBe("Copernicus Sentinel Data Legal Notice");
+    expect(result?.needsOwnAccount).toBe(false);
+  });
+
+  it("keeps paid catalogs as quotes instead of scenes", () => {
+    const cards = buildCommercialCards([-122.4194, 37.7749]);
+    expect(cards.map((card) => card.id).sort()).toEqual(["airbus", "maxar", "planet"]);
+    for (const card of cards) {
+      expect(card.catalogLink).toBe(true);
+      expect(card.needsOwnAccount).toBe(true);
+      expect(card.priceLabel).toBe("Quote required");
+      expect(card.preview).toEqual({ type: "none", reason: "This archive was not searched, so there is no scene to preview." });
+      expect(card.assets).toEqual([]);
+    }
+  });
+
+  it("sorts unknown resolution and cloud after measured scenes", () => {
+    const sharp = scene("a", { resolutionMeters: 0.6, cloudCover: 40, acquiredAt: "2024-01-01T00:00:00Z" });
+    const unknown = scene("b", { resolutionMeters: null, cloudCover: null, acquiredAt: "2026-01-01T00:00:00Z" });
+    const coarse = scene("c", { resolutionMeters: 30, cloudCover: 2, acquiredAt: "2025-01-01T00:00:00Z" });
+    expect(visibleScenes([unknown, coarse, sharp], "all", null, "sharpest").map((item) => item.id)).toEqual(["a", "c", "b"]);
+    expect(visibleScenes([unknown, coarse, sharp], "all", null, "clearest").map((item) => item.id)).toEqual(["c", "a", "b"]);
+    expect(visibleScenes([sharp], "paid", null, "newest")).toEqual([]);
+  });
+});
+
+describe("open aerial, maxar, and geocoding", () => {
+  it("keeps OpenAerialMap ground sample distance in meters", () => {
+    const fine = oamToResult({
+      _id: "abc",
+      title: "Dogpatch",
+      provider: "Local lab",
+      uuid: "https://example.com/image.tif",
+      acquisition_start: "2024-05-20",
+      gsd: 0.018,
+      bbox: [-122.4, 37.75, -122.38, 37.77],
+      properties: {
+        tms: "https://tiles.openaerialmap.org/abcdef12/0/0123456789abcdef0123456789abcdef/{z}/{x}/{y}.png",
+        license: "CC-BY-4.0",
+      },
+    });
+    expect(fine?.resolutionMeters).toBe(0.018);
+    expect(fine?.resolutionLabel).toBe("0.02 m");
+    expect(fine?.preview.type).toBe("tiles");
+    const odd = oamToResult({ title: "Odd", gsd: 50, bbox: [-122.4, 37.75, -122.38, 37.77] });
+    expect(odd?.resolutionMeters).toBeNull();
+    expect(odd?.resolutionLabel).toBe("Not provided");
+    expect(oamToResult({ title: "No box", gsd: 1 })).toBeNull();
+  });
+
+  it("matches Maxar open-data events by extent and date, not as measured scenes", () => {
+    const event: MaxarEvent = {
+      id: "Morocco-Flooding-Dec-2025",
+      title: "Morocco flooding",
+      bbox: [-9.2, 30.2, -5.5, 34.8],
+      start: "2025-12-10",
+      end: "2025-12-20",
+      license: "CC-BY-NC-4.0",
+      collectionUrl: "https://maxar-opendata.s3.amazonaws.com/events/Morocco-Flooding-Dec-2025/collection.json",
+    };
+    expect(eventsOverlapping([event], boxAround(-7.6, 33.5, 20), "2025-01-01", "2025-12-31")).toHaveLength(1);
+    expect(eventsOverlapping([event], boxAround(-122.4, 37.7, 8), "2025-01-01", "2025-12-31")).toHaveLength(0);
+    expect(eventsOverlapping([event], boxAround(-7.6, 33.5, 20), "2024-01-01", "2024-06-01")).toHaveLength(0);
+    const result = eventToResult(event);
+    expect(result.resolutionMeters).toBeNull();
+    expect(result.resolutionLabel).toBe("About 0.30–0.50 m");
+    expect(result.preview.type).toBe("none");
+    expect(result.needsOwnAccount).toBe(false);
+    expect(result.priceKind).toBe("free");
+  });
+
+  it("converts Photon's extent order into a west-south-east-north box", () => {
+    const place = photonToPlace({
+      geometry: { coordinates: [-122.42, 37.77] },
+      properties: { name: "San Francisco", extent: [-122.5, 37.83, -122.35, 37.7], country: "United States" },
+    });
+    expect(place?.bbox).toEqual([-122.5, 37.7, -122.35, 37.83]);
+    expect(place?.label).toBe("San Francisco");
+  });
+});
+
+describe("provider URLs", () => {
+  it("only publishes known public imagery hosts", () => {
+    expect(resolvePublicHref("s3://sentinel-s1-l1c/path/scene.tif")).toBe(
+      "https://sentinel-s1-l1c.s3.amazonaws.com/path/scene.tif",
+    );
+    expect(resolvePublicHref("s3://usgs-landsat/path/scene.tif")).toBeNull();
+    expect(isSafeHttpsUrl("javascript:alert(1)")).toBe(false);
+    expect(isSafeHttpsUrl("https://user:pass@example.com/a")).toBe(false);
+    expect(parseTileIndex("19", "1", "1")).toEqual({ z: 19, x: 1, y: 1 });
+    expect(parseTileIndex("20", "0", "0")).toBeNull();
+    expect(parseTileIndex("2", "5", "0")).toBeNull();
+  });
+});
+
+describe("boundary files", () => {
+  it("reads GeoJSON and KML polygons", () => {
+    const geo = fromGeoJSONText(
+      JSON.stringify({
+        type: "Feature",
+        properties: { name: "Mission" },
+        geometry: sf,
+      }),
+      "bad",
+    );
+    expect(geo.name).toBe("Mission");
+    expect(geo.geometry.type).toBe("Polygon");
+
+    const kml = fromKmlText(`<?xml version="1.0" encoding="UTF-8"?>
+      <kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><name>Park</name>
+      <Polygon><outerBoundaryIs><LinearRing><coordinates>
+      -122.42,37.77,0 -122.40,37.77,0 -122.40,37.79,0 -122.42,37.79,0 -122.42,37.77,0
+      </coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark></kml>`);
+    expect(kml.name).toBe("Park");
+    expect(kml.geometry.type).toBe("Polygon");
+    expect(() => fromGeoJSONText(JSON.stringify({ type: "Point", coordinates: [0, 0] }), "bad")).toThrow(/No polygon/);
+  });
+
+  it("explains a zip that is not a shapefile", async () => {
+    const zip = new JSZip();
+    zip.file("notes.txt", "hello");
+    const bytes = await zip.generateAsync({ type: "arraybuffer" });
+    const file = new File([bytes], "boundary.zip");
+    await expect(parseAreaFile(file)).rejects.toThrow(/shapefile|zip/i);
+
+    const partial = new JSZip();
+    partial.file("area.shp", "not a shapefile");
+    const partialBytes = await partial.generateAsync({ type: "arraybuffer" });
+    await expect(parseAreaFile(new File([partialBytes], "area.zip"))).rejects.toThrow(/missing/i);
+  });
+});
+
+function scene(
+  id: string,
+  patch: { resolutionMeters: number | null; cloudCover: number | null; acquiredAt: string },
+) {
+  return {
+    id,
+    sourceId: "sentinel-2",
+    providerName: "ESA",
+    sourceName: "Sentinel-2",
+    itemId: id,
+    title: id,
+    acquiredAt: patch.acquiredAt,
+    acquiredLabel: patch.acquiredAt,
+    resolutionMeters: patch.resolutionMeters,
+    resolutionLabel: formatResolutionMeters(patch.resolutionMeters),
+    resolutionNote: null,
+    cloudCover: patch.cloudCover,
+    cloudLabel: "0%",
+    priceKind: "free" as const,
+    priceLabel: "Free",
+    accessKind: "open" as const,
+    accessLabel: "Open download",
+    licenseName: null,
+    licenseUrl: null,
+    licenseNote: null,
+    footprint: null,
+    bbox: [-122.5, 37.5, -122.3, 37.8] satisfies BBox,
+    cardImage: null,
+    preview: { type: "none" as const, reason: "No preview" },
+    previewNote: "No preview",
+    fullResolutionNote: "Full file",
+    assets: [],
+    externalUrl: null,
+    externalLabel: null,
+    extras: [],
+    warnings: [],
+    shareAccessNote: "Public",
+    needsOwnAccount: false,
+    catalogLink: false,
+    coverageNote: "Tile",
+  };
+}

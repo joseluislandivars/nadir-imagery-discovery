@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", var(--font-geist-sans), "Segoe UI", sans-serif;
+  --color-ink: #1d1d1f;
+  --color-muted: #6e6e73;
+  --color-blue: #0071e3;
+  --color-line: #e6e6eb;
+}
+
+html,
+body {
+  height: 100%;
+  background: #d5d8dc;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid #0071e3;
+  outline-offset: 2px;
+}
+
+.glass {
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: saturate(180%) blur(22px);
+  -webkit-backdrop-filter: saturate(180%) blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.08),
+    0 12px 40px rgba(0, 0, 0, 0.16);
+}
+
+.map-root .maplibregl-ctrl-attrib {
+  background: rgba(255, 255, 255, 0.82);
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.map-root .maplibregl-ctrl-scale {
+  background: rgba(255, 255, 255, 0.86);
+  border-color: #1d1d1f;
+  color: #1d1d1f;
+  font-size: 11px;
+}
+
+.map-root[data-sheet="open"] .maplibregl-ctrl-bottom-left {
+  bottom: calc(min(62dvh, 560px) + 16px);
+}
+
+@media (min-width: 768px) {
+  .map-root[data-sheet="open"] .maplibregl-ctrl-bottom-left {
+    bottom: 0;
+  }
+}
+
+.maplibregl-ctrl-attrib a {
+  color: #3a3a3c;
+}

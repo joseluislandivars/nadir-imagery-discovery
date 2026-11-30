@@ -1,0 +1,66 @@
+# Nadir
+
+Nadir finds satellite and aerial imagery for a place or a polygon. The map is the main view. Search a place, type latitude and longitude, draw a rectangle, or upload a boundary, then compare what the connected catalogs actually return.
+
+Nadir does not index every image or every provider. The catalogs it searches, and the ones it only links to, are listed below and in the app under **Catalogs**.
+
+## Run it
+
+```bash
+npm install
+npm run dev
+```
+
+Open http://127.0.0.1:3457. No API key is required. `npm test` runs the unit tests, and `npm run lint` checks the project. Installing the packages also copies MapLibre's map worker into `public/` so the map can load tiles.
+
+## How to use it
+
+- Search a place or address, or type coordinates with latitude first (`37.7749, -122.4194` or `37.7749 N, 122.4194 W`).
+- Draw a rectangle, or drop a GeoJSON, KML, KMZ, or zipped shapefile (`.shp`, `.dbf`, and `.shx`) onto the map. The polygon is the search area.
+- **Search this area** uses the current map view. Views larger than about 200 by 200 km (40,000 km²) are refused.
+- Filter **All**, **Free**, or **Paid**. Free results come from the catalogs below. Paid rows are not scenes: they open Planet, Maxar, or Airbus, where you need your own account.
+- Select a scene to preview it when the provider publishes a browse image or map tiles. The large number is the scene’s native resolution in meters. The picture on the map is a preview, not the full-resolution file.
+- Download is offered only when the catalog publishes an authorized file. Landsat and NAIP downloads are short-lived public links from Planetary Computer. Paid imagery is not purchased inside Nadir.
+- Favorites are stored in this browser only (`localStorage`, up to 100). Share copies a link to the view, the area, the filters, and the selected result when there is one. A shared link searches the public catalogs again. It does not sign the recipient into a provider.
+
+## Catalogs that are searched
+
+| Catalog | Where it comes from | What you can do |
+| --- | --- | --- |
+| Sentinel-2 Collection 1 Level-2A | [Element 84 Earth Search](https://earth-search.aws.element84.com) | Browse preview and public GeoTIFFs on AWS. About 10 m true color. |
+| Sentinel-1 Level-1 GRD | Element 84 Earth Search | Radar quicklook and public measurement files. About 20 m. Files are large. |
+| Landsat Collection 2 Level-2 | [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com) | Rendered color tiles and band downloads through a short-lived public link. 30 m optical. |
+| NAIP | Microsoft Planetary Computer | US aerial orthophotos, usually 0.60 m or 1 m. Rendered tiles plus the GeoTIFF. |
+| OpenAerialMap | [OpenAerialMap](https://openaerialmap.org) | Community uploads only. Most places have none. License is whatever the contributor recorded. |
+| Maxar Open Data | Bundled event list from the public STAC catalog | Disaster-response events, not every scene. CC BY-NC 4.0. Refresh with `npm run maxar-index`. |
+
+Each search returns up to 12 of the newest scenes per optical or radar catalog, and up to 8 overlapping Maxar events. A source can fail on its own; the others still appear, with the error named in the panel.
+
+The default date range is the last three years, so a recent NAIP flight is included. Presets cover 90 days, 1 year, 3 years, and 5 years. The maximum span is 10 years. Cloud cover defaults to 40% and applies only to Sentinel-2 and Landsat. Scenes that omit cloud cover, and all radar, stay in the list.
+
+## Catalogs that are not searched
+
+Planet (PlanetScope, SkySat), Maxar commercial (WorldView, GeoEye), and Airbus (Pléiades Neo, SPOT) appear under **Paid** as handoff cards. The resolution and price on those cards are product descriptions: “Quote required,” not a discovered scene. Nadir does not call those APIs, because an unauthenticated search would spend someone else’s quota or fail closed. Opening the provider is the ordering path.
+
+## Basemap
+
+The satellite, cloudless, and street backgrounds are reference maps for navigation (Esri World Imagery, EOX Sentinel-2 cloudless 2021, and OpenFreeMap). They are not scenes in the results, and they are not a download.
+
+## Credentials
+
+None. Do not put a provider key in `NEXT_PUBLIC_` or in client code.
+
+To add a catalog later, add a server-side source next to the profiles in `lib/server/search.ts` and a matching entry in `lib/catalog.ts`. Keep tokens in server environment variables, allowlist any preview or download host, and describe the license in the catalog entry. If the provider requires an account, follow the commercial cards: link out, and say that a shared result needs the recipient’s own access.
+
+## Limits
+
+- Searches are limited to 40,000 km² and 2,000 polygon vertices.
+- In-memory rate limits, per browser address: 40 geocodes, 20 searches, 60 item lookups, 180 previews, 700 tiles, and 40 download links per minute. They reset when the server process restarts.
+- Place search uses the public [Photon](https://photon.komoot.io) geocoder.
+- Previews and tiles are proxied from an allowlist of provider hosts. The browser never chooses the upstream URL.
+- Favorites never leave the browser. A polygon that would make a share link longer than about 6,000 characters is replaced by its bounding box, and the share dialog says so.
+- Maxar Open Data in the app is the snapshot in `data/maxar-events.json`. `npm run maxar-index` refreshes it from the public catalog.
+
+## Licenses
+
+Imagery licenses stay with the providers: Copernicus Sentinel data, USGS/NASA public domain, USDA public domain, contributor terms on OpenAerialMap, and CC BY-NC 4.0 for Maxar Open Data. Basemap attribution is on the map.

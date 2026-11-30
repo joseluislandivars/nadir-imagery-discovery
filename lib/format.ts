@@ -1,0 +1,85 @@
+export function formatResolutionMeters(meters: number | null | undefined): string {
+  if (meters == null || !Number.isFinite(meters) || meters <= 0) return "Not provided";
+  if (meters >= 100) return `${Math.round(meters)} m`;
+  if (meters >= 10) {
+    const rounded = Math.round(meters * 10) / 10;
+    return Number.isInteger(rounded) ? `${rounded.toFixed(0)} m` : `${rounded.toFixed(1)} m`;
+  }
+  if (meters >= 1) {
+    const rounded = Math.round(meters * 10) / 10;
+    return Number.isInteger(rounded) ? `${rounded.toFixed(0)} m` : `${rounded.toFixed(1)} m`;
+  }
+  return `${(Math.round(meters * 100) / 100).toFixed(2)} m`;
+}
+
+export function formatCloudCover(value: number | null | undefined, applicable: boolean): string {
+  if (!applicable) return "Not applicable";
+  if (value == null || !Number.isFinite(value)) return "Not provided";
+  const clamped = Math.max(0, Math.min(100, value));
+  if (clamped < 10) {
+    const rounded = Math.round(clamped * 10) / 10;
+    return Number.isInteger(rounded) ? `${rounded.toFixed(0)}%` : `${rounded.toFixed(1)}%`;
+  }
+  return `${Math.round(clamped)}%`;
+}
+
+export function formatAcquired(iso: string | null | undefined, showTime: boolean): string {
+  if (!iso) return "Not provided";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "Not provided";
+  if (!showTime) {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: "UTC",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    }).format(date);
+  }
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(date);
+}
+
+export function formatAreaKm2(km2: number): string {
+  if (!Number.isFinite(km2) || km2 < 0) return "Not provided";
+  if (km2 < 0.1) return `${km2.toFixed(3)} km²`;
+  if (km2 < 10) return `${km2.toFixed(2)} km²`;
+  if (km2 < 100) return `${km2.toFixed(1)} km²`;
+  return `${Math.round(km2).toLocaleString("en-US")} km²`;
+}
+
+export function formatBytes(size: number | null): string | null {
+  if (size == null || !Number.isFinite(size) || size <= 0) return null;
+  if (size < 1024) return `${Math.round(size)} B`;
+  if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`;
+  if (size < 1024 * 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(size < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+  return `${(size / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+export function formatCoordinates(lat: number, lng: number): string {
+  const latHem = lat >= 0 ? "N" : "S";
+  const lngHem = lng >= 0 ? "E" : "W";
+  return `${Math.abs(lat).toFixed(5)}° ${latHem}, ${Math.abs(lng).toFixed(5)}° ${lngHem}`;
+}
+
+export function defaultDateRange(now = new Date()): { from: string; to: string } {
+  const to = now.toISOString().slice(0, 10);
+  const start = new Date(Date.UTC(now.getUTCFullYear() - 3, now.getUTCMonth(), now.getUTCDate()));
+  return { from: start.toISOString().slice(0, 10), to };
+}
+
+export function mediaTypeLabel(type: string | null): string | null {
+  if (!type) return null;
+  const lower = type.toLowerCase();
+  if (lower.includes("tiff") || lower.includes("geotiff")) return "GeoTIFF";
+  if (lower.includes("jpeg") || lower.includes("jpg")) return "JPEG";
+  if (lower.includes("png")) return "PNG";
+  if (lower.includes("jp2")) return "JPEG 2000";
+  return null;
+}

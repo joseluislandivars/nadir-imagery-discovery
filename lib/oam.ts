@@ -1,0 +1,153 @@
+import { formatAcquired, formatBytes, formatResolutionMeters } from "@/lib/format";
+import { bboxPolygon } from "@/lib/geo";
+import type { BBox, ImageryResult } from "@/lib/types";
+import { isOamTileRoot, isSafeHttpsUrl } from "@/lib/urls";
+
+export type OamRecord = {
+  _id?: string;
+  title?: string;
+  provider?: string;
+  uuid?: string;
+  acquisition_start?: string;
+  gsd?: number;
+  bbox?: number[];
+  file_size?: number;
+  properties?: {
+    license?: string;
+    thumbnail?: string;
+    tms?: string;
+    sensor?: string;
+  };
+};
+
+export function oamToResult(record: OamRecord): ImageryResult | null {
+  const bbox = asBBox(record.bbox);
+  if (!bbox) return null;
+  const acquired = record.acquisition_start ?? null;
+  const resolution = resolutionOf(record.gsd);
+  const thumbnail = safeUrl(record.properties?.thumbnail);
+  const download = safeUrl(record.uuid);
+  const root = tileRoot(record.properties?.tms);
+  const itemId = stableId(record._id || record.uuid || record.title || bbox.join(","));
+  const license = record.properties?.license?.trim() || null;
+  return {
+    id: `aerial:${itemId}`,
+    sourceId: "aerial",
+    providerName: record.provider?.trim() || "Community contributor",
+    sourceName: "OpenAerialMap",
+    itemId,
+    title: record.title?.trim() || "Aerial upload",
+    acquiredAt: acquired,
+    acquiredLabel: formatAcquired(acquired, false),
+    resolutionMeters: resolution.meters,
+    resolutionLabel: resolution.label,
+    resolutionNote: resolution.note,
+    cloudCover: null,
+    cloudLabel: "Not applicable",
+    priceKind: "free",
+    priceLabel: "Free",
+    accessKind: download ? "open" : "unavailable",
+    accessLabel: download ? "Open download" : "Download link not published",
+    licenseName: license,
+    licenseUrl: null,
+    licenseNote: license ? "License text is whatever the contributor recorded." : "The contributor did not record a license.",
+    footprint: bboxPolygon(bbox),
+    bbox,
+    cardImage: thumbnail,
+    preview: root
+      ? {
+          type: "tiles",
+          pathTemplate: `/api/imagery/tiles?source=aerial&root=${encodeURIComponent(root)}&z={z}&x={x}&y={y}`,
+        }
+      : { type: "none", reason: "This upload has no public tile set." },
+    previewNote: root
+      ? "Map tiles published with the upload. They are a preview, not a guarantee that the original file is the same resolution."
+      : "No tile preview was published.",
+    fullResolutionNote: download
+      ? "The original file is hosted by the contributor or their storage, not by Nadir."
+      : "No full-resolution file link was published.",
+    assets: download
+      ? [
+          {
+            id: "original",
+            title: formatBytes(record.file_size ?? null)
+              ? `Original image · ${formatBytes(record.file_size ?? null)}`
+              : "Original image",
+            role: "full",
+            mediaType: null,
+            sizeBytes: typeof record.file_size === "number" ? record.file_size : null,
+            href: download,
+            downloadPath: null,
+            hostLabel: hostLabel(download),
+          },
+        ]
+      : [],
+    externalUrl: "https://openaerialmap.org/",
+    externalLabel: "Open OpenAerialMap",
+    extras: [
+      ...(record.properties?.sensor ? [{ label: "Sensor", value: record.properties.sensor }] : []),
+      { label: "Upload title", value: record.title?.trim() || "Not provided" },
+    ],
+    warnings: download ? [] : ["Metadata is available, but the original file link is missing."],
+    shareAccessNote:
+      "This upload is listed from the public OpenAerialMap catalog. The recipient does not need an account to view it. The contributor's license still applies.",
+    needsOwnAccount: false,
+    catalogLink: false,
+    coverageNote: "Community upload. It may cover only a few city blocks.",
+  };
+}
+
+function resolutionOf(gsd: number | undefined): { meters: number | null; label: string; note: string | null } {
+  if (typeof gsd !== "number" || !Number.isFinite(gsd) || gsd <= 0 || gsd > 30) {
+    return {
+      meters: null,
+      label: "Not provided",
+      note: typeof gsd === "number" ? `The catalog reported a ground sample distance of ${gsd}, which Nadir did not convert.` : null,
+    };
+  }
+  return {
+    meters: gsd,
+    label: formatResolutionMeters(gsd),
+    note: "Ground sample distance published with the upload.",
+  };
+}
+
+function tileRoot(tms: string | undefined): string | null {
+  if (!tms) return null;
+  const match = tms.match(
+    /^https:\/\/tiles\.openaerialmap\.org\/([A-Za-z0-9]{8,64}\/\d{1,3}\/[a-f0-9-]{16,64})\/\{z\}\/\{x\}\/\{y\}\.png$/,
+  );
+  if (!match?.[1] || !isOamTileRoot(match[1])) return null;
+  return match[1];
+}
+
+function asBBox(value: number[] | undefined): BBox | null {
+  if (!value || value.length < 4) return null;
+  const [west, south, east, north] = value.map(Number);
+  if (![west, south, east, north].every((part) => Number.isFinite(part))) return null;
+  if (west == null || south == null || east == null || north == null) return null;
+  if (east <= west || north <= south) return null;
+  return [west, south, east, north];
+}
+
+function safeUrl(value: string | undefined): string | null {
+  if (!value || !isSafeHttpsUrl(value)) return null;
+  return value;
+}
+
+function hostLabel(value: string): string {
+  try {
+    return new URL(value).hostname.replace(/^www\./, "");
+  } catch {
+    return "Contributor host";
+  }
+}
+
+function stableId(value: string): string {
+  let hash = 2_166_136_261;
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 1_677_7619);
+  }
+  return (hash >>> 0).toString(16);
+}

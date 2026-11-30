@@ -1,0 +1,226 @@
+"use client";
+
+import {
+  Crosshair,
+  Layers,
+  LocateFixed,
+  Minus,
+  Pentagon,
+  Plus,
+  Share,
+  Star,
+  Upload,
+} from "lucide-react";
+import { useRef, useState } from "react";
+import { BASEMAP_LABELS } from "@/components/map/basemaps";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Tooltip } from "@/components/ui/tooltip";
+import { cn } from "@/lib/cn";
+import type { BasemapId } from "@/lib/types";
+
+export function Toolbar({
+  basemap,
+  drawMode,
+  onZoomIn,
+  onZoomOut,
+  onLocate,
+  onBasemap,
+  onToggleDraw,
+  onFile,
+  onCoordinates,
+  onFavorites,
+  onShare,
+}: {
+  basemap: BasemapId;
+  drawMode: boolean;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onLocate: () => void;
+  onBasemap: (id: BasemapId) => void;
+  onToggleDraw: () => void;
+  onFile: (file: File) => void;
+  onCoordinates: (lat: number, lng: number) => void;
+  onFavorites: () => void;
+  onShare: () => void;
+}) {
+  return (
+    <div className="flex flex-row flex-wrap gap-2 md:flex-col">
+      <Group>
+        <Tool label="Zoom in" onClick={onZoomIn}><Plus className="h-4 w-4" /></Tool>
+        <Tool label="Zoom out" onClick={onZoomOut}><Minus className="h-4 w-4" /></Tool>
+        <Tool label="Find my location" onClick={onLocate}><LocateFixed className="h-4 w-4" /></Tool>
+      </Group>
+      <Group>
+        <BasemapButton basemap={basemap} onBasemap={onBasemap} />
+        <Tool label={drawMode ? "Cancel drawing" : "Draw a search area"} pressed={drawMode} onClick={onToggleDraw}>
+          <Pentagon className="h-4 w-4" />
+        </Tool>
+        <UploadButton onFile={onFile} />
+        <CoordinateButton onCoordinates={onCoordinates} />
+      </Group>
+      <Group>
+        <Tool label="Favorites" onClick={onFavorites}><Star className="h-4 w-4" /></Tool>
+        <Tool label="Share" onClick={onShare}><Share className="h-4 w-4" /></Tool>
+      </Group>
+    </div>
+  );
+}
+
+function Group({ children }: { children: React.ReactNode }) {
+  return <div className="glass flex overflow-hidden rounded-2xl md:flex-col">{children}</div>;
+}
+
+function Tool({
+  label,
+  children,
+  onClick,
+  pressed = false,
+}: {
+  label: string;
+  children: React.ReactNode;
+  onClick: () => void;
+  pressed?: boolean;
+}) {
+  return (
+    <Tooltip label={label}>
+      <button
+        type="button"
+        aria-label={label}
+        aria-pressed={pressed}
+        onClick={onClick}
+        className={cn(
+          "grid h-10 w-10 place-items-center text-ink hover:bg-black/5",
+          pressed && "bg-blue/10 text-blue",
+        )}
+      >
+        {children}
+      </button>
+    </Tooltip>
+  );
+}
+
+function BasemapButton({ basemap, onBasemap }: { basemap: BasemapId; onBasemap: (id: BasemapId) => void }) {
+  return (
+    <Popover>
+      <Tooltip label="Map style">
+        <PopoverTrigger asChild>
+          <button type="button" aria-label="Map style" className="grid h-10 w-10 place-items-center hover:bg-black/5">
+            <Layers className="h-4 w-4" />
+          </button>
+        </PopoverTrigger>
+      </Tooltip>
+      <PopoverContent align="start" className="w-72">
+        <p className="px-1 pb-2 text-xs font-medium text-muted">Reference map</p>
+        <div className="grid gap-1">
+          {BASEMAP_LABELS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onBasemap(item.id)}
+              className={cn("rounded-xl px-2 py-2 text-left hover:bg-black/5", basemap === item.id && "bg-black/5")}
+            >
+              <span className="block text-sm font-medium">{item.label}</span>
+              <span className="block text-xs text-muted">{item.detail}</span>
+            </button>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function UploadButton({ onFile }: { onFile: (file: File) => void }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Popover>
+      <Tooltip label="Upload an area">
+        <PopoverTrigger asChild>
+          <button type="button" aria-label="Upload an area" className="grid h-10 w-10 place-items-center hover:bg-black/5">
+            <Upload className="h-4 w-4" />
+          </button>
+        </PopoverTrigger>
+      </Tooltip>
+      <PopoverContent align="start" className="w-80">
+        <p className="text-sm font-medium">Upload a boundary</p>
+        <p className="mt-1 text-xs leading-5 text-muted">
+          GeoJSON, KML, KMZ, or a zipped shapefile with the .shp, .dbf, .shx, and .prj files. The polygon is used as the search area.
+        </p>
+        <button
+          type="button"
+          className="mt-3 h-9 w-full rounded-full bg-blue text-sm font-medium text-white"
+          onClick={() => inputRef.current?.click()}
+        >
+          Choose file
+        </button>
+        <input
+          ref={inputRef}
+          type="file"
+          accept=".geojson,.json,.kml,.kmz,.zip,application/json,application/geo+json,application/zip"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (!file) return;
+            setError(null);
+            try {
+              onFile(file);
+            } catch (caught) {
+              setError(caught instanceof Error ? caught.message : "The file could not be used.");
+            }
+          }}
+        />
+        {error ? <p className="mt-2 text-xs text-[#b42318]">{error}</p> : null}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function CoordinateButton({ onCoordinates }: { onCoordinates: (lat: number, lng: number) => void }) {
+  const [lat, setLat] = useState("");
+  const [lng, setLng] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Popover>
+      <Tooltip label="Enter coordinates">
+        <PopoverTrigger asChild>
+          <button type="button" aria-label="Enter coordinates" className="grid h-10 w-10 place-items-center hover:bg-black/5">
+            <Crosshair className="h-4 w-4" />
+          </button>
+        </PopoverTrigger>
+      </Tooltip>
+      <PopoverContent align="start" className="w-72">
+        <p className="text-sm font-medium">Latitude and longitude</p>
+        <form
+          className="mt-2 grid gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const latitude = Number(lat);
+            const longitude = Number(lng);
+            if (!Number.isFinite(latitude) || Math.abs(latitude) > 90) {
+              setError("Latitude must be a number from -90 to 90.");
+              return;
+            }
+            if (!Number.isFinite(longitude) || Math.abs(longitude) > 180) {
+              setError("Longitude must be a number from -180 to 180.");
+              return;
+            }
+            setError(null);
+            onCoordinates(latitude, longitude);
+          }}
+        >
+          <label className="grid gap-1 text-xs text-muted">
+            Latitude
+            <input value={lat} onChange={(event) => setLat(event.target.value)} inputMode="decimal" className="h-9 rounded-lg border border-black/10 bg-white px-2 text-sm text-ink" placeholder="37.7749" />
+          </label>
+          <label className="grid gap-1 text-xs text-muted">
+            Longitude
+            <input value={lng} onChange={(event) => setLng(event.target.value)} inputMode="decimal" className="h-9 rounded-lg border border-black/10 bg-white px-2 text-sm text-ink" placeholder="-122.4194" />
+          </label>
+          {error ? <p className="text-xs text-[#b42318]">{error}</p> : null}
+          <button type="submit" className="h-9 rounded-full bg-blue text-sm font-medium text-white">Go</button>
+        </form>
+      </PopoverContent>
+    </Popover>
+  );
+}
