@@ -16,7 +16,7 @@ export function sentinelCogTileUrl(href: string, z: number, x: number, y: number
 }
 
 export function planetaryTileUrl(collection: "naip" | "landsat-c2-l2", item: string, z: number, x: number, y: number, query: string): string {
-  return `https://planetarycomputer.microsoft.com/api/data/v1/collections/${collection}/items/${encodeURIComponent(item)}/tiles/WebMercatorQuad/${z}/${x}/${y}@2x?${query}`;
+  return `https://planetarycomputer.microsoft.com/api/data/v1/collections/${collection}/items/${encodeURIComponent(item)}/tiles/WebMercatorQuad/${z}/${x}/${y}@2x.png?${query}`;
 }
 
 export function fullFileHref(assets: { id: string; role: string; href: string | null; downloadPath: string | null }[]): string | null {

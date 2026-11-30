@@ -2,6 +2,7 @@ import "server-only";
 
 import type { SearchResponse } from "@/lib/types";
 import type { StacFeature } from "@/lib/stac";
+import { platformClientAddress } from "@/lib/client-address";
 import { isAllowedProxyUrl, isAllowedSignedUrl, safeUpstreamError } from "@/lib/urls";
 
 const USER_AGENT = "Nadir/1.0 (satellite imagery discovery)";
@@ -29,8 +30,7 @@ function createStore(): Store {
 const store: Store = (globalStore.__nadir ??= createStore());
 
 export function clientKey(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-  return forwarded.slice(0, 80).replace(/[^\w.:]/g, "") || "local";
+  return platformClientAddress(request.headers);
 }
 
 export function allow(key: string, limit: number, windowMs: number): boolean {

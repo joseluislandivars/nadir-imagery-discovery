@@ -11,8 +11,10 @@ import { readShare, writeShare } from "@/lib/share";
 import { stacItemToResult, type StacFeature, type StacSourceProfile } from "@/lib/stac";
 import type { BBox } from "@/lib/types";
 import { isSafeHttpsUrl, parseTileIndex, resolvePublicHref } from "@/lib/urls";
+import { platformClientAddress } from "@/lib/client-address";
 import { LOCATION_TIMEOUT_MS, locationFailureMessage, requestDeviceLocation } from "@/lib/locate";
 import { fullFileHref, nativeTileZoom, sentinelCogTileUrl } from "@/lib/tiles";
+import { sceneAccountLink } from "@/lib/portals";
 import { mapFootprints, visibleScenes } from "@/lib/view-results";
 
 const sf = boxAround(-122.4194, 37.7749, 8);
@@ -172,10 +174,15 @@ describe("catalog normalization", () => {
       expect(card.assets).toEqual([]);
     }
     for (const card of quotes) expect(card.priceLabel).toBe("Quote required");
-    const copernicus = accounts.find((card) => card.id === "copernicus-dataspace");
-    expect(copernicus?.externalUrl).toContain("lat=37.77490");
-    expect(copernicus?.externalUrl).toContain("lng=-122.41940");
-    expect(accounts.find((card) => card.id === "usgs-earthexplorer")?.externalUrl).toBe("https://earthexplorer.usgs.gov/");
+    const copernicus = decodeURIComponent(accounts.find((card) => card.id === "copernicus-dataspace")?.externalUrl ?? "");
+    expect(copernicus).toContain("lat=37.77490");
+    expect(copernicus).toContain("lng=-122.41940");
+    expect(copernicus).toContain("datasetId=S2_L2A_CDAS");
+    expect(copernicus).not.toContain("fromTime=");
+    const usgs = decodeURIComponent(accounts.find((card) => card.id === "usgs-earthexplorer")?.externalUrl ?? "");
+    expect(usgs).toContain("https://earthexplorer.usgs.gov/criteria");
+    expect(usgs).toContain("dataset_name=landsat_ot_c2_l2");
+    expect(usgs).toContain("[[37.70255,-122.51032],[37.70255,-122.32848],[37.84725,-122.32848],[37.84725,-122.51032],[37.70255,-122.51032]]");
     const planet = quotes.find((card) => card.id === "planet")?.externalUrl ?? "";
     const decoded = decodeURIComponent(planet);
     expect(planet.startsWith("https://www.planet.com/explorer/#/")).toBe(true);
@@ -186,8 +193,40 @@ describe("catalog normalization", () => {
     expect(decoded).toContain("geometry/POLYGON");
     const skysat = decodeURIComponent(quotes.find((card) => card.id === "skysat")?.externalUrl ?? "");
     expect(skysat).toContain("types/SkySatCollect,SkySatScene");
-    expect(quotes.find((card) => card.id === "maxar")?.externalUrl).toBe("https://discover.maxar.com/");
-    expect(quotes.find((card) => card.id === "airbus")?.externalUrl).toBe("https://oneatlas.airbus.com/");
+    expect(quotes.find((card) => card.id === "maxar")?.externalUrl).toBe("https://xpress.maxar.com/");
+    expect(quotes.find((card) => card.id === "airbus")?.externalUrl).toBe("https://data.oneatlas.airbus.com/");
+
+    const dated = buildCommercialCards({
+      center: [-97.781, 27.656],
+      zoom: 12,
+      from: "2024-10-01",
+      to: "2024-10-10",
+    });
+    const datedCopernicus = decodeURIComponent(dated.find((card) => card.id === "copernicus-dataspace")?.externalUrl ?? "");
+    expect(datedCopernicus).toContain("fromTime=2024-10-01T00:00:00.000Z");
+    expect(datedCopernicus).toContain("toTime=2024-10-10T23:59:59.999Z");
+    expect(datedCopernicus).toContain("dateMode=TIME+RANGE");
+  });
+
+  it("links a Sentinel or Landsat scene to the provider at that scene", () => {
+    const sentinel = sceneAccountLink(scene("s2", { resolutionMeters: 10, cloudCover: 4, acquiredAt: "2024-10-10T18:22:00Z" }));
+    const sentinelUrl = decodeURIComponent(sentinel?.href ?? "");
+    expect(sentinel?.label).toBe("Copernicus");
+    expect(sentinelUrl).toContain("datasetId=S2_L2A_CDAS");
+    expect(sentinelUrl).toContain("dateMode=SINGLE");
+    expect(sentinelUrl).toContain("fromTime=2024-10-10T00:00:00.000Z");
+    const radar = sceneAccountLink({
+      ...scene("s1", { resolutionMeters: 20, cloudCover: null, acquiredAt: "2024-10-10T18:22:00Z" }),
+      sourceId: "sentinel-1",
+    });
+    expect(decodeURIComponent(radar?.href ?? "")).toContain("datasetId=S1_CDAS_IW_VVVH");
+    const landsat = sceneAccountLink({
+      ...scene("ls", { resolutionMeters: 30, cloudCover: 8, acquiredAt: "2024-10-10T18:22:00Z" }),
+      sourceId: "landsat",
+    });
+    expect(landsat?.label).toBe("EarthExplorer");
+    expect(decodeURIComponent(landsat?.href ?? "")).toContain("dataset_name=landsat_ot_c2_l2");
+    expect(sceneAccountLink({ ...scene("naip", { resolutionMeters: 0.6, cloudCover: null, acquiredAt: "2024-10-10T00:00:00Z" }), sourceId: "naip" })).toBeNull();
   });
 
   it("sorts unknown resolution and cloud after measured scenes", () => {
@@ -242,18 +281,23 @@ describe("full-resolution tiles", () => {
   });
 });
 
+describe("rate limit address", () => {
+  it("uses only the platform client address", () => {
+    const headers = new Headers({
+      "x-forwarded-for": "203.0.113.9, 198.51.100.8",
+      "x-real-ip": "203.0.113.9",
+      "x-vercel-forwarded-for": "192.0.2.10",
+    });
+    expect(platformClientAddress(headers)).toBe("192.0.2.10");
+    expect(platformClientAddress(new Headers({ "x-forwarded-for": "203.0.113.9" }))).toBe("shared");
+    expect(platformClientAddress(new Headers({ "x-vercel-forwarded-for": "not-an-ip" }))).toBe("shared");
+  });
+});
+
 describe("device location", () => {
-  it("explains a blocked location, a timeout, and an unavailable position separately", () => {
-    const denied = locationFailureMessage("denied");
-    expect(denied).toContain("blocked by your browser or device");
-    expect(denied).toContain("System Settings > Privacy & Security > Location Services");
-    expect(denied).toContain("Safari > Settings > Websites > Location > Ask");
-    expect(denied).toContain("Settings > Privacy & Security > Location Services > Safari Websites > Ask Next Time");
-    expect(denied).toContain("draw an area or type a place");
+  it("keeps a timeout message and stays quiet when location is denied or unavailable", () => {
     expect(locationFailureMessage("timeout")).toContain("timed out");
-    expect(locationFailureMessage("unavailable")).toContain("unavailable");
-    expect(locationFailureMessage("timeout")).not.toBe(locationFailureMessage("unavailable"));
-    expect(locationFailureMessage("denied")).not.toContain("Location permission was denied");
+    expect(locationFailureMessage("unsupported")).toContain("does not share location");
   });
 
   it("asks for a position in the click turn, then reports denial, timeout, or success once", async () => {
@@ -262,10 +306,10 @@ describe("device location", () => {
     requestDeviceLocation(() => undefined, (message) => deniedErrors.push(message), denied.sources);
     expect(denied.calls).toBe(1);
     expect(denied.options?.timeout).toBe(LOCATION_TIMEOUT_MS);
-    expect(deniedErrors[0]).toContain("Ask Next Time");
+    expect(deniedErrors).toHaveLength(0);
     denied.resolveStatus({ state: "denied" });
     await Promise.resolve();
-    expect(deniedErrors).toHaveLength(1);
+    expect(deniedErrors).toHaveLength(0);
 
     const timedOut = locationDouble((_success, error) => error(positionError(3)));
     const timeoutErrors: string[] = [];
@@ -276,7 +320,7 @@ describe("device location", () => {
     const missing = locationDouble((_success, error) => error(positionError(2)));
     const missingErrors: string[] = [];
     requestDeviceLocation(() => undefined, (message) => missingErrors.push(message), missing.sources);
-    expect(missingErrors[0]).toContain("unavailable");
+    expect(missingErrors).toHaveLength(0);
 
     const found = locationDouble((success) => {
       success({ coords: { longitude: -97.4, latitude: 27.8 } } as GeolocationPosition);

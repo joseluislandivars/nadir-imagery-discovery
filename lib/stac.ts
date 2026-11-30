@@ -170,7 +170,7 @@ function previewOf(
     return {
       type: "tiles",
       pathTemplate: `/api/imagery/tiles?source=${encodeURIComponent(profile.sourceId)}&item=${encodeURIComponent(itemId)}&z={z}&x={x}&y={y}`,
-      tileSize: profile.sourceId === "sentinel-2" ? 256 : 512,
+      tileSize: 256,
       maxZoom: nativeTileZoom(resolutionMeters ?? profile.fallbackResolutionMeters, latitude),
       fallbackPath: fallback,
     };
