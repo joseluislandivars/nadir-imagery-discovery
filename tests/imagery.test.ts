@@ -11,6 +11,7 @@ import { readShare, writeShare } from "@/lib/share";
 import { stacItemToResult, type StacFeature, type StacSourceProfile } from "@/lib/stac";
 import type { BBox } from "@/lib/types";
 import { isSafeHttpsUrl, parseTileIndex, resolvePublicHref } from "@/lib/urls";
+import { LOCATION_TIMEOUT_MS, locationFailureMessage, requestDeviceLocation } from "@/lib/locate";
 import { mapFootprints, visibleScenes } from "@/lib/view-results";
 
 const sf = boxAround(-122.4194, 37.7749, 8);
@@ -201,6 +202,52 @@ describe("catalog normalization", () => {
   });
 });
 
+describe("device location", () => {
+  it("explains a blocked location, a timeout, and an unavailable position separately", () => {
+    const denied = locationFailureMessage("denied");
+    expect(denied).toContain("blocked by your browser or device");
+    expect(denied).toContain("System Settings > Privacy & Security > Location Services");
+    expect(denied).toContain("Safari > Settings > Websites > Location > Ask");
+    expect(denied).toContain("Settings > Privacy & Security > Location Services > Safari Websites > Ask Next Time");
+    expect(denied).toContain("draw an area or type a place");
+    expect(locationFailureMessage("timeout")).toContain("timed out");
+    expect(locationFailureMessage("unavailable")).toContain("unavailable");
+    expect(locationFailureMessage("timeout")).not.toBe(locationFailureMessage("unavailable"));
+    expect(locationFailureMessage("denied")).not.toContain("Location permission was denied");
+  });
+
+  it("asks for a position in the click turn, then reports denial, timeout, or success once", async () => {
+    const denied = locationDouble((_success, error) => error(positionError(1)));
+    const deniedErrors: string[] = [];
+    requestDeviceLocation(() => undefined, (message) => deniedErrors.push(message), denied.sources);
+    expect(denied.calls).toBe(1);
+    expect(denied.options?.timeout).toBe(LOCATION_TIMEOUT_MS);
+    expect(deniedErrors[0]).toContain("Ask Next Time");
+    denied.resolveStatus({ state: "denied" });
+    await Promise.resolve();
+    expect(deniedErrors).toHaveLength(1);
+
+    const timedOut = locationDouble((_success, error) => error(positionError(3)));
+    const timeoutErrors: string[] = [];
+    requestDeviceLocation(() => undefined, (message) => timeoutErrors.push(message), timedOut.sources);
+    expect(timedOut.calls).toBe(1);
+    expect(timeoutErrors[0]).toContain("timed out");
+
+    const missing = locationDouble((_success, error) => error(positionError(2)));
+    const missingErrors: string[] = [];
+    requestDeviceLocation(() => undefined, (message) => missingErrors.push(message), missing.sources);
+    expect(missingErrors[0]).toContain("unavailable");
+
+    const found = locationDouble((success) => {
+      success({ coords: { longitude: -97.4, latitude: 27.8 } } as GeolocationPosition);
+    });
+    const points: { lng: number; lat: number }[] = [];
+    requestDeviceLocation((point) => points.push(point), () => undefined, found.sources);
+    expect(found.calls).toBe(1);
+    expect(points).toEqual([{ lng: -97.4, lat: 27.8 }]);
+  });
+});
+
 describe("open aerial, maxar, and geocoding", () => {
   it("keeps OpenAerialMap ground sample distance in meters", () => {
     const fine = oamToResult({
@@ -352,4 +399,38 @@ function scene(
 
 function optical(id: string, sourceId: string, cloudCover: number | null) {
   return { ...scene(id, { resolutionMeters: 10, cloudCover, acquiredAt: "2026-01-01T00:00:00Z" }), sourceId };
+}
+
+function positionError(code: number): GeolocationPositionError {
+  return { code, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3, message: "" } as GeolocationPositionError;
+}
+
+function locationDouble(respond: (success: PositionCallback, error: PositionErrorCallback) => void) {
+  let resolveStatus: (status: { state: "granted" | "denied" | "prompt" }) => void = () => undefined;
+  const record = {
+    calls: 0,
+    options: undefined as PositionOptions | undefined,
+    resolveStatus: (status: { state: "granted" | "denied" | "prompt" }) => resolveStatus(status),
+    sources: {} as {
+      geolocation: Geolocation;
+      permissions: { query: (descriptor: { name: "geolocation" }) => Promise<{ state: "granted" | "denied" | "prompt" }> };
+    },
+  };
+  record.sources = {
+    geolocation: {
+      getCurrentPosition: (success, error, options) => {
+        record.calls += 1;
+        record.options = options;
+        respond(success, error ?? (() => undefined));
+      },
+      watchPosition: () => 0,
+      clearWatch: () => undefined,
+    },
+    permissions: {
+      query: () => new Promise((resolve) => {
+        resolveStatus = resolve;
+      }),
+    },
+  };
+  return record;
 }
