@@ -169,6 +169,7 @@ export async function tileUpstream(
   x: number,
   y: number,
   signal?: AbortSignal,
+  ext?: string | null,
 ): Promise<string> {
   if (source === "landsat" && item && isSafeItemId(item)) {
     return planetaryTileUrl(
@@ -190,7 +191,8 @@ export async function tileUpstream(
     return sentinelCogTileUrl(href, z, x, y);
   }
   if (source === "aerial" && root) {
-    return `https://tiles.openaerialmap.org/${root}/${z}/${x}/${y}.png`;
+    const suffix = ext && /^(png|jpe?g|webp)$/.test(ext) ? `.${ext}` : "";
+    return `https://tiles.openaerialmap.org/${root}/${z}/${x}/${y}${suffix}`;
   }
   throw new AreaError("This catalog has no map tiles.");
 }

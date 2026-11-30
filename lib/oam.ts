@@ -28,7 +28,7 @@ export function oamToResult(record: OamRecord): ImageryResult | null {
   const resolution = resolutionOf(record.gsd);
   const thumbnail = safeUrl(record.properties?.thumbnail);
   const download = safeUrl(record.uuid);
-  const root = tileRoot(record.properties?.tms);
+  const tiles = tileTemplate(record.properties?.tms);
   const itemId = stableId(record._id || record.uuid || record.title || bbox.join(","));
   const license = record.properties?.license?.trim() || null;
   return {
@@ -55,16 +55,16 @@ export function oamToResult(record: OamRecord): ImageryResult | null {
     footprint: bboxPolygon(bbox),
     bbox,
     cardImage: thumbnail,
-    preview: root
+    preview: tiles
       ? {
           type: "tiles",
-          pathTemplate: `/api/imagery/tiles?source=aerial&root=${encodeURIComponent(root)}&z={z}&x={x}&y={y}`,
+          pathTemplate: `/api/imagery/tiles?source=aerial&root=${encodeURIComponent(tiles.root)}${tiles.ext ? `&ext=${tiles.ext}` : ""}&z={z}&x={x}&y={y}`,
           tileSize: 256,
           maxZoom: nativeTileZoom(resolution.meters, (bbox[1] + bbox[3]) / 2),
           fallbackPath: null,
         }
       : { type: "none", reason: "No preview" },
-    previewNote: root
+    previewNote: tiles
       ? "Map tiles published with the upload. They are a preview, not a guarantee that the original file is the same resolution."
       : "No tile preview was published.",
     fullResolutionNote: download
@@ -116,13 +116,13 @@ function resolutionOf(gsd: number | undefined): { meters: number | null; label: 
   };
 }
 
-function tileRoot(tms: string | undefined): string | null {
+function tileTemplate(tms: string | undefined): { root: string; ext: string } | null {
   if (!tms) return null;
   const match = tms.match(
-    /^https:\/\/tiles\.openaerialmap\.org\/([A-Za-z0-9]{8,64}\/\d{1,3}\/[a-f0-9-]{16,64})\/\{z\}\/\{x\}\/\{y\}\.png$/,
+    /^https:\/\/tiles\.openaerialmap\.org\/([A-Za-z0-9]{8,64}\/\d{1,3}\/[a-f0-9-]{16,64})\/\{z\}\/\{x\}\/\{y\}(?:\.(png|jpe?g|webp))?$/,
   );
   if (!match?.[1] || !isOamTileRoot(match[1])) return null;
-  return match[1];
+  return { root: match[1], ext: match[2] ?? "" };
 }
 
 function asBBox(value: number[] | undefined): BBox | null {

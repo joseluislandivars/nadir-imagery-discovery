@@ -128,17 +128,33 @@ export async function signPlanetaryComputer(href: string, signal?: AbortSignal):
   return signed.href;
 }
 
+async function fetchAllowedImage(url: string, signal: AbortSignal, hops = 0): Promise<Response> {
+  if (!isAllowedProxyUrl(url)) {
+    throw new Error("That preview host is not allowed.");
+  }
+  const upstream = await fetch(url, {
+    cache: "no-store",
+    redirect: "manual",
+    signal,
+    headers: { "User-Agent": USER_AGENT },
+  });
+  if (upstream.status >= 300 && upstream.status < 400 && hops < 3) {
+    const location = upstream.headers.get("location");
+    await upstream.body?.cancel();
+    if (!location) return upstream;
+    return fetchAllowedImage(new URL(location, url).href, signal, hops + 1);
+  }
+  return upstream;
+}
+
 export async function proxyImage(url: string, maxBytes: number, signal?: AbortSignal): Promise<Response> {
   if (!isAllowedProxyUrl(url)) {
     return Response.json({ error: "That preview host is not allowed." }, { status: 400 });
   }
   try {
     const timeout = AbortSignal.timeout(20_000);
-    const upstream = await fetch(url, {
-      cache: "no-store",
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      headers: { "User-Agent": USER_AGENT },
-    });
+    const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const upstream = await fetchAllowedImage(url, combined);
     if (!upstream.ok) {
       return Response.json({ error: "The provider did not return a preview." }, { status: 502 });
     }

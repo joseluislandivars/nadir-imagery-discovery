@@ -180,7 +180,8 @@ describe("catalog normalization", () => {
     expect(copernicus).toContain("datasetId=S2_L2A_CDAS");
     expect(copernicus).not.toContain("fromTime=");
     const usgs = decodeURIComponent(accounts.find((card) => card.id === "usgs-earthexplorer")?.externalUrl ?? "");
-    expect(usgs).toContain("https://earthexplorer.usgs.gov/criteria");
+    expect(usgs).toContain("https://earthexplorer.usgs.gov/criteria/node=EE");
+    expect(usgs).not.toContain("/criteria?");
     expect(usgs).toContain("dataset_name=landsat_ot_c2_l2");
     expect(usgs).toContain("[[37.70255,-122.51032],[37.70255,-122.32848],[37.84725,-122.32848],[37.84725,-122.51032],[37.70255,-122.51032]]");
     const planet = quotes.find((card) => card.id === "planet")?.externalUrl ?? "";
@@ -350,6 +351,22 @@ describe("open aerial, maxar, and geocoding", () => {
     expect(fine?.resolutionMeters).toBe(0.018);
     expect(fine?.resolutionLabel).toBe("0.02 m");
     expect(fine?.preview.type).toBe("tiles");
+    if (fine?.preview.type === "tiles") expect(fine.preview.pathTemplate).toContain("ext=png");
+    const current = oamToResult({
+      _id: "plaza",
+      title: "Plaza Entel",
+      gsd: 0.08,
+      bbox: [-63.16237, -17.726355, -63.159291, -17.724242],
+      properties: {
+        tms: "https://tiles.openaerialmap.org/69b6bf8cd23b32c8c4cb74b5/0/69b6bf8cd23b32c8c4cb74b6/{z}/{x}/{y}",
+      },
+    });
+    expect(current?.preview.type).toBe("tiles");
+    if (current?.preview.type === "tiles") {
+      expect(current.preview.pathTemplate).toContain("root=69b6bf8cd23b32c8c4cb74b5%2F0%2F69b6bf8cd23b32c8c4cb74b6");
+      expect(current.preview.pathTemplate).not.toContain("ext=");
+      expect(current.preview.maxZoom).toBeGreaterThanOrEqual(21);
+    }
     const odd = oamToResult({ title: "Odd", gsd: 50, bbox: [-122.4, 37.75, -122.38, 37.77] });
     expect(odd?.resolutionMeters).toBeNull();
     expect(odd?.resolutionLabel).toBe("Not provided");

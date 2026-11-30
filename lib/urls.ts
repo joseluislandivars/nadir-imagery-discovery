@@ -9,6 +9,7 @@ const PROXY_HOSTS = new Set([
   ...PUBLIC_ASSET_HOSTS,
   "planetarycomputer.microsoft.com",
   "tiles.openaerialmap.org",
+  "titiler.hotosm.org",
   "titiler.xyz",
 ]);
 

@@ -20,7 +20,7 @@ import { parseAreaFile } from "@/lib/files";
 import { defaultDateRange, formatAreaKm2, formatCoordinates } from "@/lib/format";
 import { AreaError, areaKm2, bboxPolygon, boxAround, centroid, geometryBBox, MAX_AREA_KM2, validateAndCleanGeometry } from "@/lib/geo";
 import { requestDeviceLocation } from "@/lib/locate";
-import { fullFileHref } from "@/lib/tiles";
+import { fullFileHref, nativeMapZoom } from "@/lib/tiles";
 import { readShare, writeShare } from "@/lib/share";
 import { withinCloudLimit } from "@/lib/view-results";
 import type {
@@ -133,13 +133,20 @@ export function DiscoverApp() {
     };
   }, []);
 
-  function syncAddress(nextGeometry: AreaGeometry, item: string | null) {
+  function syncAddress(
+    nextGeometry: AreaGeometry,
+    item: string | null,
+    camera?: { lng: number; lat: number; zoom: number },
+  ) {
     const viewNow = mapRef.current?.getView();
-    const center = viewNow?.center ?? centroid(nextGeometry);
+    const untouched =
+      !viewNow ||
+      (Math.abs(viewNow.center[0]) < 1e-4 && Math.abs(viewNow.center[1] - 20) < 1e-4 && Math.abs(viewNow.zoom - 1.6) < 0.05);
+    const center = camera && untouched ? ([camera.lng, camera.lat] as [number, number]) : viewNow?.center ?? centroid(nextGeometry);
     const written = writeShare({
       lat: center[1],
       lng: center[0],
-      zoom: viewNow?.zoom ?? 11,
+      zoom: camera && untouched ? camera.zoom : viewNow?.zoom ?? camera?.zoom ?? 11,
       geometry: nextGeometry,
       from: filtersRef.current.dates.from,
       to: filtersRef.current.dates.to,
@@ -167,17 +174,23 @@ export function DiscoverApp() {
       return;
     }
     consumedShare.current = true;
+    const camera = { lng: share.lng, lat: share.lat, zoom: share.zoom };
     if (!share.geometry) {
-      mapRef.current.fly(share.lng, share.lat, share.zoom);
+      mapRef.current.fly(camera.lng, camera.lat, camera.zoom);
       if (share.item) void revealItem(share.item, []);
       return;
     }
     setGeometry(share.geometry);
-    mapRef.current.fit(geometryBBox(share.geometry));
-    void runSearch(share.geometry, share.item);
+    mapRef.current.fly(camera.lng, camera.lat, camera.zoom);
+    void runSearch(share.geometry, share.item, false, camera);
   }
 
-  async function runSearch(nextGeometry: AreaGeometry, selectId?: string | null, merge = false) {
+  async function runSearch(
+    nextGeometry: AreaGeometry,
+    selectId?: string | null,
+    merge = false,
+    camera?: { lng: number; lat: number; zoom: number },
+  ) {
     const id = ++requestId.current;
     searchAbort.current?.abort();
     const controller = new AbortController();
@@ -216,7 +229,7 @@ export function DiscoverApp() {
       setStatus("ready");
       loadedCloud.current = filters.cloud;
       cloudSearch.current = false;
-      syncAddress(nextGeometry, selectId ?? null);
+      syncAddress(nextGeometry, selectId ?? null, camera);
       if (selectId) await revealItem(selectId, body.results);
     } catch (caught) {
       if (controller.signal.aborted || id !== requestId.current) return;
@@ -649,6 +662,11 @@ export function DiscoverApp() {
                 setSelectedId(id);
                 setPreviewHidden(false);
                 setPreviewFailed(false);
+                const result = results.find((item) => item.id === id);
+                if (result?.bbox) {
+                  const latitude = (result.bbox[1] + result.bbox[3]) / 2;
+                  mapRef.current?.fit(result.bbox, nativeMapZoom(result.resolutionMeters, latitude));
+                }
               }}
               onAccess={setAccess}
               onSort={setSort}
