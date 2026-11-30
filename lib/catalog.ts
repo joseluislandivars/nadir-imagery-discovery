@@ -32,7 +32,7 @@ export const LIMITATIONS = [
   "OpenAerialMap only includes imagery people have uploaded. Most places have none.",
   "Maxar Open Data is a list of disaster-response events under a non-commercial license. It is not Maxar's commercial archive, and Nadir lists events rather than every scene inside them.",
   "PlanetScope, SkySat, Maxar commercial, and Airbus are quote-only. Nadir does not search those archives and cannot show a price.",
-  "A preview on the map is a browse image or a rendered tile. It is not the full-resolution file.",
+  "Sentinel-2, Landsat, and NAIP draw tiles from the original file. Sentinel-1 stays a browse image.",
   "The satellite basemap is only a reference mosaic for navigation. It is not one of the scenes in the results.",
 ];
 

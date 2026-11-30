@@ -12,13 +12,14 @@ import { Toolbar } from "@/components/toolbar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Slider } from "@/components/ui/slider";
-import { HANDOFF_IDS, SEARCHABLE_IDS } from "@/lib/catalog";
-import { buildCommercialCards } from "@/lib/commercial";
+import { CATALOG_BY_ID, HANDOFF_IDS, SEARCHABLE_IDS } from "@/lib/catalog";
+import { buildCommercialCards, type PortalView } from "@/lib/commercial";
 import { loadFavorites, storeFavorites } from "@/lib/favorites";
 import { parseAreaFile } from "@/lib/files";
 import { defaultDateRange, formatAreaKm2, formatCoordinates } from "@/lib/format";
 import { AreaError, areaKm2, bboxPolygon, boxAround, centroid, geometryBBox, MAX_AREA_KM2, validateAndCleanGeometry } from "@/lib/geo";
 import { requestDeviceLocation } from "@/lib/locate";
+import { fullFileHref } from "@/lib/tiles";
 import { readShare, writeShare } from "@/lib/share";
 import { withinCloudLimit } from "@/lib/view-results";
 import type {
@@ -423,7 +424,13 @@ export function DiscoverApp() {
 
   function openShare() {
     const viewNow = mapRef.current?.getView() ?? view;
-    const selected = findSelected(results, viewNow.center, selectedId);
+    const selected = findSelected(results, {
+      center: geometry ? centroid(geometry) : viewNow.center,
+      zoom: viewNow.zoom,
+      geometry,
+      from: dates.from,
+      to: dates.to,
+    }, selectedId);
     const written = writeShare({
       lat: viewNow.center[1],
       lng: viewNow.center[0],
@@ -455,8 +462,16 @@ export function DiscoverApp() {
     }
   }
 
-  const selectedCandidate = findSelected(results, view.center, selectedId);
+  const portalView: PortalView = {
+    center: geometry ? centroid(geometry) : view.center,
+    zoom: view.zoom,
+    geometry,
+    from: dates.from,
+    to: dates.to,
+  };
+  const selectedCandidate = findSelected(results, portalView, selectedId);
   const selected = selectedCandidate && withinCloudLimit(selectedCandidate, cloud) ? selectedCandidate : null;
+  const downloadHref = selected ? fullFileHref(selected.assets) : null;
   const preview = !previewHidden && selected && !previewFailed ? previewFromResult(selected.preview, selected.bbox) : null;
   const footprints: MapFootprint[] = results
     .filter((result) => result.footprint && withinCloudLimit(result, cloud))
@@ -560,9 +575,7 @@ export function DiscoverApp() {
           {status === "idle" && !panelOpen ? (
             <section className="glass pointer-events-auto w-full rounded-3xl p-4">
               <h1 className="text-[17px] font-semibold tracking-tight">Find imagery for a place</h1>
-              <p className="mt-1 text-sm leading-5 text-muted">
-                Search a place, type latitude and longitude, draw a rectangle, or upload a boundary. Nadir compares a fixed set of public catalogs.
-              </p>
+              <p className="mt-1 text-sm text-muted">Search a place, coordinates, a box, or a boundary.</p>
               <div className="mt-3 flex gap-2">
                 <button type="button" className="h-9 rounded-full bg-blue px-3 text-sm font-medium text-white" onClick={() => applyArea(boxAround(-122.4194, 37.7749, 8), "San Francisco", null)}>
                   Try San Francisco
@@ -577,34 +590,28 @@ export function DiscoverApp() {
         {selected ? (
           <div className={`pointer-events-none absolute z-20 justify-center ${panelOpen ? "bottom-6 left-24 right-[424px] hidden md:flex" : "right-3 bottom-6 left-3 flex md:left-24"}`}>
             <div className="glass pointer-events-auto w-full max-w-[420px] rounded-3xl px-4 py-3">
-              <div className="flex items-start gap-3">
-                <div>
-                  <p className="text-2xl font-semibold tracking-tight">{selected.resolutionLabel}</p>
-                  <p className="text-xs text-muted">Native resolution · {selected.sourceName}</p>
-                </div>
-                <p className="ml-auto max-w-[180px] text-right text-xs leading-4 text-muted">
-                  {previewFailed
-                    ? "Preview unavailable from the provider."
-                    : previewHidden
-                      ? "Preview hidden."
-                      : selected.preview.type === "none"
-                        ? selected.preview.reason
-                        : selected.preview.type === "tiles"
-                          ? "Rendered preview, not the full-resolution file."
-                          : "Browse preview fitted to the bounding box, not the full-resolution file."}
+              <div className="flex items-baseline gap-3">
+                <p className="text-2xl font-semibold tracking-tight">{selected.resolutionLabel}</p>
+                <p className="min-w-0 truncate text-sm text-muted">
+                  {CATALOG_BY_ID[selected.sourceId]?.label ?? selected.sourceName}
+                  {selected.acquiredLabel ? ` · ${shortDate(selected.acquiredLabel)}` : ""}
                 </p>
               </div>
               {preview ? (
                 <label className="mt-2 block text-xs text-muted">
-                  Preview opacity
-                  <Slider thumbLabel="Preview opacity" value={[Math.round(opacity * 100)]} min={20} max={100} step={5} onValueChange={(value) => setOpacity((value[0] ?? 60) / 100)} />
+                  Opacity
+                  <Slider thumbLabel="Opacity" value={[Math.round(opacity * 100)]} min={20} max={100} step={5} onValueChange={(value) => setOpacity((value[0] ?? 60) / 100)} />
                 </label>
               ) : null}
-              <div className="mt-2 flex gap-2">
+              <div className="mt-2 flex gap-4">
                 <button type="button" className="text-xs font-medium text-blue" onClick={() => setPreviewHidden((value) => !value)}>
-                  {previewHidden ? "Show preview" : "Hide preview"}
+                  {previewHidden ? "Show" : "Hide"}
                 </button>
-                {selected.needsOwnAccount ? <span className="text-xs text-muted">Needs your own provider account</span> : null}
+                {downloadHref ? (
+                  <a className="text-xs font-medium text-blue" href={downloadHref} target="_blank" rel="noreferrer">
+                    Download
+                  </a>
+                ) : null}
               </div>
             </div>
           </div>
@@ -627,7 +634,9 @@ export function DiscoverApp() {
               showFootprints={showFootprints}
               favorites={favorites}
               areaLabel={placeLabel}
-              center={geometry ? centroid(geometry) : view.center}
+              center={portalView.center}
+              zoom={view.zoom}
+              geometry={geometry}
               onClose={() => setPanelOpen(false)}
               onSelect={(id) => {
                 setSelectedId(id);
@@ -677,9 +686,15 @@ function mergeResults(current: ImageryResult[], incoming: ImageryResult[]): Imag
   return [...merged.values()];
 }
 
-function findSelected(results: ImageryResult[], center: [number, number], id: string | null): ImageryResult | null {
+function shortDate(label: string): string {
+  const parts = label.split(", ");
+  if (parts.length >= 2 && parts[0] && parts[1]) return `${parts[0]}, ${parts[1]}`;
+  return label;
+}
+
+function findSelected(results: ImageryResult[], view: PortalView, id: string | null): ImageryResult | null {
   if (!id) return null;
-  return results.find((result) => result.id === id) ?? buildCommercialCards(center).find((result) => result.id === id) ?? null;
+  return results.find((result) => result.id === id) ?? buildCommercialCards(view).find((result) => result.id === id) ?? null;
 }
 
 function geometryKey(geometry: AreaGeometry | null): string {

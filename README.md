@@ -20,8 +20,8 @@ Open http://127.0.0.1:3457. No API key is required. `npm test` runs the unit tes
 - Search a place or address, or type coordinates with latitude first (`37.7749, -122.4194` or `37.7749 N, 122.4194 W`).
 - Draw a rectangle, or drop a GeoJSON, KML, KMZ, or zipped shapefile (`.shp`, `.dbf`, and `.shx`) onto the map. The polygon is the search area.
 - **Search this area** uses the current map view. Views larger than about 200 by 200 km (40,000 km²) are refused.
-- Filter **All**, **Free**, or **Paid**. Free scenes come from the catalogs that are searched. **Free** also lists Copernicus Data Space and USGS EarthExplorer as links that need your own free account. **Paid** lists PlanetScope, SkySat, Maxar, and Airbus as quote-only cards. None of those cards is a scene.
-- Select a scene to preview it when the provider publishes a browse image or map tiles. The large number is the scene’s native resolution in meters. The picture on the map is a preview, not the full-resolution file.
+- Filter **All**, **Free**, or **Paid**. Free scenes come from the catalogs that are searched. **Free** also lists Copernicus Data Space and USGS EarthExplorer as links that need your own free account. **Paid** lists PlanetScope, SkySat, Maxar, and Airbus as quote-only cards. PlanetScope and SkySat open Planet Explorer at the current view. None of those cards is a scene.
+- Select a scene to show it on the map. Sentinel-2, Landsat, and NAIP load tiles from the original file, so the picture stays sharp at the scene’s resolution. A quick image is only a fallback. The basemap menu can be set to None to hide the reference map.
 - Download is offered only when the catalog publishes an authorized file. Landsat and NAIP downloads are short-lived public links from Planetary Computer. Paid imagery is not purchased inside Nadir.
 - Favorites are stored in this browser only (`localStorage`, up to 100). Share copies a link to the view, the area, the filters, and the selected result when there is one. A shared link searches the public catalogs again. It does not sign the recipient into a provider.
 
@@ -29,10 +29,10 @@ Open http://127.0.0.1:3457. No API key is required. `npm test` runs the unit tes
 
 | Catalog | Where it comes from | What you can do |
 | --- | --- | --- |
-| Sentinel-2 Collection 1 Level-2A | [Element 84 Earth Search](https://earth-search.aws.element84.com) | Browse preview and public GeoTIFFs on AWS. About 10 m true color. |
+| Sentinel-2 Collection 1 Level-2A | [Element 84 Earth Search](https://earth-search.aws.element84.com) | Tiles from the public true-color GeoTIFF. About 10 m. |
 | Sentinel-1 Level-1 GRD | Element 84 Earth Search | Radar quicklook and public measurement files. About 20 m. Files are large. |
-| Landsat Collection 2 Level-2 | [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com) | Rendered color tiles and band downloads through a short-lived public link. 30 m optical. |
-| NAIP | Microsoft Planetary Computer | US aerial orthophotos, usually 0.60 m or 1 m. Rendered tiles plus the GeoTIFF. |
+| Landsat Collection 2 Level-2 | [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com) | Color tiles from the scene and band downloads through a short-lived public link. 30 m optical. |
+| NAIP | Microsoft Planetary Computer | US aerial orthophotos, usually 0.60 m or 1 m. Tiles from the GeoTIFF, plus a download link. |
 | OpenAerialMap | [OpenAerialMap](https://openaerialmap.org) | Community uploads only. Most places have none. License is whatever the contributor recorded. |
 | Maxar Open Data | Bundled event list from the public STAC catalog | Disaster-response events, not every scene. CC BY-NC 4.0. Refresh with `npm run maxar-index`. |
 

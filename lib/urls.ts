@@ -9,6 +9,7 @@ const PROXY_HOSTS = new Set([
   ...PUBLIC_ASSET_HOSTS,
   "planetarycomputer.microsoft.com",
   "tiles.openaerialmap.org",
+  "titiler.xyz",
 ]);
 
 const SIGNED_HOSTS = new Set([
@@ -81,7 +82,7 @@ export function parseTileIndex(
   const z = Number(zRaw);
   const x = Number(xRaw);
   const y = Number(yRaw);
-  if (z < 0 || z > 19) return null;
+  if (z < 0 || z > 22) return null;
   const size = 2 ** z;
   if (x >= size || y >= size) return null;
   return { z, x, y };

@@ -80,7 +80,7 @@ export function readShare(search: string): ShareState | null {
     cloud,
     access: access === "free" || access === "paid" || access === "all" ? access : null,
     item: params.get("item"),
-    basemap: basemap === "cloudless" || basemap === "streets" || basemap === "satellite" ? basemap : null,
+    basemap: basemap === "cloudless" || basemap === "streets" || basemap === "satellite" || basemap === "none" ? basemap : null,
   };
 }
 

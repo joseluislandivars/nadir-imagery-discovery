@@ -21,7 +21,7 @@ export async function GET(request: Request) {
   if (item && !isSafeItemId(item)) return jsonError("That scene id is not valid.", 400);
   if (root && !isOamTileRoot(root)) return jsonError("That aerial tile path is not valid.", 400);
   try {
-    const upstream = tileUpstream(source, item, root, tile.z, tile.x, tile.y);
+    const upstream = await tileUpstream(source, item, root, tile.z, tile.x, tile.y, request.signal);
     const image = await proxyImage(upstream, 2_000_000, request.signal);
     if (image.ok || image.status === 400) return image;
     return emptyTile();

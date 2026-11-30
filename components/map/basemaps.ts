@@ -29,10 +29,16 @@ export const BASEMAPS: Record<BasemapId, string | StyleSpecification> = {
     layers: [{ id: "cloudless", type: "raster", source: "cloudless" }],
   },
   streets: "https://tiles.openfreemap.org/styles/liberty",
+  none: {
+    version: 8,
+    sources: {},
+    layers: [{ id: "background", type: "background", paint: { "background-color": "#e6e4df" } }],
+  },
 };
 
-export const BASEMAP_LABELS: { id: BasemapId; label: string; detail: string }[] = [
-  { id: "satellite", label: "Satellite", detail: "Reference mosaic for navigation. Not a catalog scene." },
-  { id: "cloudless", label: "Cloudless", detail: "Sentinel-2 mosaic from EOX. A basemap, not a scene search." },
-  { id: "streets", label: "Streets", detail: "OpenFreeMap, from OpenStreetMap." },
+export const BASEMAP_LABELS: { id: BasemapId; label: string }[] = [
+  { id: "satellite", label: "Satellite" },
+  { id: "cloudless", label: "Cloudless" },
+  { id: "streets", label: "Streets" },
+  { id: "none", label: "None" },
 ];

@@ -46,6 +46,10 @@ button {
     0 12px 40px rgba(0, 0, 0, 0.16);
 }
 
+.map-root {
+  background: #e6e4df;
+}
+
 .map-root .maplibregl-ctrl-attrib {
   background: rgba(255, 255, 255, 0.82);
   border-radius: 8px;

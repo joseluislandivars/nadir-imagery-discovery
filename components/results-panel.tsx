@@ -7,7 +7,7 @@ import { formatAreaKm2, formatBytes } from "@/lib/format";
 import { areaKm2 } from "@/lib/geo";
 import { buildCommercialCards } from "@/lib/commercial";
 import { visibleScenes, withinCloudLimit } from "@/lib/view-results";
-import type { AccessFilter, Favorite, ImageryResult, ResultSort, SourceStatus } from "@/lib/types";
+import type { AccessFilter, AreaGeometry, Favorite, ImageryResult, ResultSort, SourceStatus } from "@/lib/types";
 import { Slider } from "@/components/ui/slider";
 
 export function ResultsPanel({
@@ -27,6 +27,8 @@ export function ResultsPanel({
   favorites,
   areaLabel,
   center,
+  zoom,
+  geometry,
   onClose,
   onSelect,
   onAccess,
@@ -59,6 +61,8 @@ export function ResultsPanel({
   favorites: Favorite[];
   areaLabel: string | null;
   center: [number, number] | null;
+  zoom: number | null;
+  geometry: AreaGeometry | null;
   onClose: () => void;
   onSelect: (id: string | null) => void;
   onAccess: (value: AccessFilter) => void;
@@ -75,7 +79,7 @@ export function ResultsPanel({
   onOpenSources: () => void;
   areaSaved: boolean;
 }) {
-  const handoffs = buildCommercialCards(center);
+  const handoffs = buildCommercialCards({ center, zoom, geometry, from: dates.from, to: dates.to });
   const selectedCandidate =
     results.find((result) => result.id === selectedId) ??
     handoffs.find((result) => result.id === selectedId) ??
@@ -163,7 +167,6 @@ export function ResultsPanel({
                 onValueCommit={(value) => onCloud(value[0] ?? cloud, true)}
                 className="mt-2"
               />
-              <span className="mt-1 block">Hides Sentinel-2 and Landsat already loaded above this limit. Raising it searches again. Radar, NAIP, and scenes with no cloud value stay.</span>
             </label>
             <div className="mt-3 flex items-center gap-2">
               <label className="text-xs text-muted">
@@ -209,7 +212,6 @@ export function ResultsPanel({
                         <span className="h-2.5 w-2.5 rounded-full" style={{ background: catalog.color, opacity: enabled ? 1 : 0.3 }} />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[13px] font-medium">{catalog.label}</span>
-                          <span className="block truncate text-[11px] text-muted">{catalog.resolution}</span>
                         </span>
                         <span className="text-xs text-muted">{statusRow?.status === "error" ? "Error" : count}</span>
                       </button>
@@ -241,7 +243,7 @@ export function ResultsPanel({
               {status === "error" && error ? <p className="rounded-xl bg-[#fff4f2] px-3 py-2 text-sm text-[#9f2d20]">{error}</p> : null}
               {status !== "loading" && access !== "paid" && scenes.length === 0 ? (
                 <p className="rounded-xl bg-black/[0.04] px-3 py-3 text-sm text-muted">
-                  No {access === "free" ? "free " : ""}scenes in this area for these dates. Widen the dates, raise the cloud limit, or draw a different box.
+                  No scenes. Widen the dates or the area.
                 </p>
               ) : null}
               <ul className="grid gap-1">
@@ -252,23 +254,13 @@ export function ResultsPanel({
                 ))}
               </ul>
               {accountCards.length > 0 ? (
-                <HandoffGroup
-                  title="Official portals — not searched"
-                  note="Sentinel and Landsat above come from public mirrors. These links open the official catalogs, where a free account is required. A shared link does not sign anyone in."
-                  cards={accountCards}
-                  onSelect={onSelect}
-                />
+                <HandoffGroup title="Portals" cards={accountCards} onSelect={onSelect} />
               ) : null}
               {quoteCards.length > 0 ? (
-                <HandoffGroup
-                  title="Quote only — not searched"
-                  note="PlanetScope, SkySat, Maxar, and Airbus are not scenes and have no price. Each card opens the provider. You need your own account, and a shared link does not include their imagery."
-                  cards={quoteCards}
-                  onSelect={onSelect}
-                />
+                <HandoffGroup title="Quotes" cards={quoteCards} onSelect={onSelect} />
               ) : null}
               <button type="button" className="mt-3 text-xs font-medium text-blue" onClick={onOpenSources}>
-                About the catalogs Nadir searches
+                About
               </button>
             </div>
           </>
@@ -279,8 +271,25 @@ export function ResultsPanel({
 }
 
 function SceneRow({ result, onSelect }: { result: ImageryResult; onSelect: () => void }) {
+  const className = "flex w-full gap-3 rounded-2xl px-1 py-2 text-left hover:bg-black/5";
+  const quoteHref = result.priceKind === "quote" ? result.externalUrl : null;
+  if (quoteHref) {
+    return (
+      <a href={quoteHref} target="_blank" rel="noreferrer" onClick={onSelect} className={className}>
+        <SceneRowBody result={result} />
+      </a>
+    );
+  }
   return (
-    <button type="button" onClick={onSelect} className="flex w-full gap-3 rounded-2xl px-1 py-2 text-left hover:bg-black/5">
+    <button type="button" onClick={onSelect} className={className}>
+      <SceneRowBody result={result} />
+    </button>
+  );
+}
+
+function SceneRowBody({ result }: { result: ImageryResult }) {
+  return (
+    <>
       <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#1c1c1e] text-[10px] text-white/70">
         {result.cardImage ? (
           // Provider thumbnails are remote and often short-lived. next/image would require a host allowlist.
@@ -297,36 +306,25 @@ function SceneRow({ result, onSelect }: { result: ImageryResult; onSelect: () =>
           <span className="ml-auto shrink-0 text-xs text-muted">{result.priceLabel}</span>
         </span>
         <span className="mt-0.5 block truncate text-[13px] text-muted">
-          {result.catalogLink ? "Archive not searched" : `${result.acquiredLabel} · ${result.resolutionLabel}`}
-        </span>
-        <span className="block truncate text-[12px] text-muted">
-          {result.catalogLink ? result.coverageNote : `${result.providerName}${result.cloudLabel === "Not applicable" || result.cloudLabel === "Not provided" ? "" : ` · ${result.cloudLabel} cloud`}`}
+          {result.catalogLink ? "Not searched" : `${result.acquiredLabel} · ${result.resolutionLabel}${result.cloudCover == null ? "" : ` · ${result.cloudLabel}`}`}
         </span>
       </span>
-    </button>
+    </>
   );
 }
 
 function Detail({ result, saved, onSave }: { result: ImageryResult; saved: boolean; onSave: () => void }) {
   const full = result.assets.filter((asset) => asset.role === "full");
-  const browse = result.assets.filter((asset) => asset.role === "browse");
   const footprint = result.footprint ? formatAreaKm2(areaKm2(result.footprint)) : null;
   const rows: [string, string][] = [
-    ["Provider", result.providerName],
-    ["Source", result.sourceName],
-    ["Acquired", result.acquiredLabel],
+    ["Date", result.acquiredLabel],
     ["Resolution", result.resolutionLabel],
-    ["Cloud cover", result.cloudLabel],
-    ["Price", result.priceLabel],
+    ["Cloud", result.cloudLabel],
     ["License", result.licenseName ?? "Not provided"],
-    ["Coverage", footprint ? `${footprint} footprint` : "Not provided"],
-    ["Access", result.accessLabel],
-    ["Preview", result.preview.type === "none" ? "Unavailable" : result.preview.type === "tiles" ? "Rendered tiles" : "Browse image"],
-    ["Full resolution", full.length ? "Available" : "Not available here"],
+    ["Area", footprint ?? "Not provided"],
   ];
   return (
     <div>
-      <p className="text-sm leading-5">{result.catalogLink ? result.warnings[0] : result.coverageNote}</p>
       {result.cardImage ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={result.cardImage} alt="" className="mt-3 h-36 w-full rounded-2xl bg-[#1c1c1e] object-contain" />
@@ -339,13 +337,9 @@ function Detail({ result, saved, onSave }: { result: ImageryResult; saved: boole
           </div>
         ))}
       </dl>
-      {result.resolutionNote ? <p className="mt-2 text-xs leading-5 text-muted">{result.resolutionNote}</p> : null}
-      <p className="mt-2 text-xs leading-5 text-muted">{result.previewNote}</p>
-      <p className="mt-2 text-xs leading-5 text-muted">{result.fullResolutionNote}</p>
-      {result.licenseNote ? <p className="mt-2 text-xs leading-5 text-muted">{result.licenseNote}</p> : null}
       {result.licenseUrl ? (
         <a className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-blue" href={result.licenseUrl} target="_blank" rel="noreferrer">
-          License terms <ExternalLink className="h-3 w-3" />
+          License <ExternalLink className="h-3 w-3" />
         </a>
       ) : null}
       {result.extras.map((extra) => (
@@ -357,10 +351,9 @@ function Detail({ result, saved, onSave }: { result: ImageryResult; saved: boole
       <div className="mt-3 grid gap-2">
         {full[0] ? <AssetLinkButton asset={full[0]} primary /> : null}
         {full.slice(1).map((asset) => <AssetLinkButton key={asset.id} asset={asset} />)}
-        {browse.map((asset) => <AssetLinkButton key={asset.id} asset={asset} />)}
         {result.externalUrl ? (
           <a className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-medium" href={result.externalUrl} target="_blank" rel="noreferrer">
-            {result.externalLabel ?? "Open provider"} <ExternalLink className="h-4 w-4" />
+            Catalog <ExternalLink className="h-4 w-4" />
           </a>
         ) : null}
         <button type="button" onClick={onSave} className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-black/10 text-sm font-medium">
@@ -368,7 +361,6 @@ function Detail({ result, saved, onSave }: { result: ImageryResult; saved: boole
           {saved ? "Saved scene" : "Save scene"}
         </button>
       </div>
-      <p className="mt-3 text-[11px] text-muted">Scene id {result.itemId}</p>
     </div>
   );
 }
@@ -383,22 +375,18 @@ function AssetLinkButton({
   const href = asset.href ?? asset.downloadPath;
   if (!href) return null;
   const size = formatBytes(asset.sizeBytes);
-  const label = asset.role === "browse" ? `Open browse image · ${asset.title}` : `Download ${asset.title}`;
+  const label = primary ? "Download" : asset.title;
   return (
     <a
       href={href}
       target="_blank"
       rel="noreferrer"
       className={cn(
-        "block rounded-2xl px-3 py-2 text-sm",
+        "flex h-10 items-center justify-center rounded-full px-3 text-sm font-medium",
         primary ? "bg-blue text-white" : "bg-black/5 text-ink",
       )}
     >
-      <span className="block font-medium">{label}</span>
-      <span className={cn("block text-xs", primary ? "text-white/80" : "text-muted")}>
-        {asset.role === "full" ? "Full-resolution file" : "Not the full-resolution image"} · {asset.hostLabel}
-        {size ? ` · ${size}` : ""}
-      </span>
+      {label}{size && !primary ? ` · ${size}` : ""}
     </a>
   );
 }
@@ -413,7 +401,7 @@ function FavoritesList({
   onRemove: (id: string) => void;
 }) {
   if (favorites.length === 0) {
-    return <p className="rounded-xl bg-black/[0.04] px-3 py-3 text-sm text-muted">Save a place, an area, or a scene. Favorites stay in this browser and are not uploaded.</p>;
+    return <p className="rounded-xl bg-black/[0.04] px-3 py-3 text-sm text-muted">Nothing saved in this browser.</p>;
   }
   return (
     <ul className="grid gap-2">
@@ -432,19 +420,16 @@ function FavoritesList({
 
 function HandoffGroup({
   title,
-  note,
   cards,
   onSelect,
 }: {
   title: string;
-  note: string;
   cards: ImageryResult[];
   onSelect: (id: string) => void;
 }) {
   return (
     <div className="mt-4">
       <p className="text-xs font-medium text-muted">{title}</p>
-      <p className="mt-1 text-xs leading-5 text-muted">{note}</p>
       <ul className="mt-2 grid gap-1">
         {cards.map((result) => (
           <li key={result.id}>

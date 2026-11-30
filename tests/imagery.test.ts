@@ -12,6 +12,7 @@ import { stacItemToResult, type StacFeature, type StacSourceProfile } from "@/li
 import type { BBox } from "@/lib/types";
 import { isSafeHttpsUrl, parseTileIndex, resolvePublicHref } from "@/lib/urls";
 import { LOCATION_TIMEOUT_MS, locationFailureMessage, requestDeviceLocation } from "@/lib/locate";
+import { fullFileHref, nativeTileZoom, sentinelCogTileUrl } from "@/lib/tiles";
 import { mapFootprints, visibleScenes } from "@/lib/view-results";
 
 const sf = boxAround(-122.4194, 37.7749, 8);
@@ -71,6 +72,8 @@ describe("share links", () => {
     expect(read?.access).toBe("free");
     expect(read?.item).toBe("sentinel-2:S2A_T10SEG_20261111T185817_L2A");
     expect(read?.basemap).toBe("streets");
+    const bare = writeShare({ lat: 37.77, lng: -122.42, zoom: 12, geometry: sf, basemap: "none" });
+    expect(readShare(bare.path)?.basemap).toBe("none");
     expect(read?.cloud).toBe(40);
     expect(read?.geometry?.type).toBe("Polygon");
   });
@@ -137,14 +140,27 @@ describe("catalog normalization", () => {
     expect(result?.priceKind).toBe("free");
     expect(result?.resolutionLabel).toBe("10 m");
     expect(result?.cloudCover).toBe(3.76);
-    expect(result?.preview.type).toBe("image");
+    expect(result?.preview.type).toBe("tiles");
+    if (result?.preview.type === "tiles") {
+      expect(result.preview.pathTemplate).toContain("source=sentinel-2");
+      expect(result.preview.fallbackPath).toContain("/api/imagery/preview");
+      expect(result.preview.tileSize).toBe(256);
+      expect(result.preview.maxZoom).toBeGreaterThanOrEqual(14);
+    }
     expect(result?.assets.find((asset) => asset.id === "visual")?.href).toContain("TCI.tif");
+    expect(fullFileHref(result?.assets ?? [])).toContain("TCI.tif");
     expect(result?.licenseName).toBe("Copernicus Sentinel Data Legal Notice");
     expect(result?.needsOwnAccount).toBe(false);
   });
 
   it("keeps paid catalogs as quotes and official portals as account links", () => {
-    const cards = buildCommercialCards([-122.4194, 37.7749]);
+    const cards = buildCommercialCards({
+      center: [-122.4194, 37.7749],
+      zoom: 12.24,
+      from: "2024-01-01",
+      to: "2026-11-30",
+      geometry: sf,
+    });
     const quotes = cards.filter((card) => card.priceKind === "quote");
     const accounts = cards.filter((card) => card.priceLabel === "Free account");
     expect(quotes.map((card) => card.id).sort()).toEqual(["airbus", "maxar", "planet", "skysat"]);
@@ -160,6 +176,18 @@ describe("catalog normalization", () => {
     expect(copernicus?.externalUrl).toContain("lat=37.77490");
     expect(copernicus?.externalUrl).toContain("lng=-122.41940");
     expect(accounts.find((card) => card.id === "usgs-earthexplorer")?.externalUrl).toBe("https://earthexplorer.usgs.gov/");
+    const planet = quotes.find((card) => card.id === "planet")?.externalUrl ?? "";
+    const decoded = decodeURIComponent(planet);
+    expect(planet.startsWith("https://www.planet.com/explorer/#/")).toBe(true);
+    expect(decoded).toContain("center/-122.419,37.775");
+    expect(decoded).toContain("zoom/12.24");
+    expect(decoded).toContain("dates/2024-01-01T00:00:00.000Z..2026-11-30T23:59:59.999Z");
+    expect(decoded).toContain("types/PSScene");
+    expect(decoded).toContain("geometry/POLYGON");
+    const skysat = decodeURIComponent(quotes.find((card) => card.id === "skysat")?.externalUrl ?? "");
+    expect(skysat).toContain("types/SkySatCollect,SkySatScene");
+    expect(quotes.find((card) => card.id === "maxar")?.externalUrl).toBe("https://discover.maxar.com/");
+    expect(quotes.find((card) => card.id === "airbus")?.externalUrl).toBe("https://oneatlas.airbus.com/");
   });
 
   it("sorts unknown resolution and cloud after measured scenes", () => {
@@ -199,6 +227,18 @@ describe("catalog normalization", () => {
     expect(mapFootprints(footprints, false)).toEqual([{ id: "b", selected: true }]);
     expect(mapFootprints(footprints, true)).toEqual(footprints);
     expect(mapFootprints([{ id: "a", selected: false }], false)).toEqual([]);
+  });
+});
+
+describe("full-resolution tiles", () => {
+  it("picks a zoom near the scene resolution and builds a COG tile URL", () => {
+    expect(nativeTileZoom(10, 37)).toBeGreaterThanOrEqual(14);
+    expect(nativeTileZoom(10, 37)).toBeLessThanOrEqual(16);
+    expect(nativeTileZoom(0.6, 30)).toBeGreaterThanOrEqual(18);
+    expect(nativeTileZoom(30, 40)).toBeLessThanOrEqual(14);
+    const url = sentinelCogTileUrl("https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com/example/TCI.tif", 14, 2625, 6351);
+    expect(url).toContain("titiler.xyz/cog/tiles/WebMercatorQuad/14/2625/6351.png");
+    expect(url).toContain(encodeURIComponent("https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com/example/TCI.tif"));
   });
 });
 
@@ -311,8 +351,8 @@ describe("provider URLs", () => {
     expect(resolvePublicHref("s3://usgs-landsat/path/scene.tif")).toBeNull();
     expect(isSafeHttpsUrl("javascript:alert(1)")).toBe(false);
     expect(isSafeHttpsUrl("https://user:pass@example.com/a")).toBe(false);
-    expect(parseTileIndex("19", "1", "1")).toEqual({ z: 19, x: 1, y: 1 });
-    expect(parseTileIndex("20", "0", "0")).toBeNull();
+    expect(parseTileIndex("22", "1", "1")).toEqual({ z: 22, x: 1, y: 1 });
+    expect(parseTileIndex("23", "0", "0")).toBeNull();
     expect(parseTileIndex("2", "5", "0")).toBeNull();
   });
 });
