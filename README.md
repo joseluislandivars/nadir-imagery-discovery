@@ -1,5 +1,7 @@
 # Nadir
 
+[Live app](https://nadir.apps.grok.bot)
+
 Nadir finds satellite and aerial imagery for a place or a polygon. The map is the main view. Search a place, type latitude and longitude, draw a rectangle, or upload a boundary, then compare what the connected catalogs actually return.
 
 Nadir does not index every image or every provider. The catalogs it searches, and the ones it only links to, are listed below and in the app under **Catalogs**.
