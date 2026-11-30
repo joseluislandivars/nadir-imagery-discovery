@@ -64,7 +64,7 @@ To add a catalog later, add a server-side source next to the profiles in `lib/se
 ## Limits
 
 - Searches are limited to 40,000 km² and 2,000 polygon vertices.
-- In-memory rate limits, per browser address: 40 geocodes, 20 searches, 60 item lookups, 180 previews, 700 tiles, and 40 download links per minute. They reset when the server process restarts.
+- In-memory rate limits use the hosting platform's client address: 40 geocodes, 20 searches, 60 item lookups, 180 previews, 700 tiles, and 40 download links per minute. When that address is absent, visitors share one limit. They reset when the server process restarts.
 - Place search uses the public [Photon](https://photon.komoot.io) geocoder.
 - Previews and tiles are proxied from an allowlist of provider hosts. The browser never chooses the upstream URL.
 - Favorites never leave the browser. A polygon that would make a share link longer than about 6,000 characters is replaced by its bounding box, and the share dialog says so.

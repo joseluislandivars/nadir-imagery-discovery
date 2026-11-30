@@ -11,6 +11,7 @@ import { readShare, writeShare } from "@/lib/share";
 import { stacItemToResult, type StacFeature, type StacSourceProfile } from "@/lib/stac";
 import type { BBox } from "@/lib/types";
 import { isSafeHttpsUrl, parseTileIndex, resolvePublicHref } from "@/lib/urls";
+import { platformClientAddress } from "@/lib/client-address";
 import { LOCATION_TIMEOUT_MS, locationFailureMessage, requestDeviceLocation } from "@/lib/locate";
 import { fullFileHref, nativeTileZoom, sentinelCogTileUrl } from "@/lib/tiles";
 import { mapFootprints, visibleScenes } from "@/lib/view-results";
@@ -242,18 +243,23 @@ describe("full-resolution tiles", () => {
   });
 });
 
+describe("rate limit address", () => {
+  it("uses only the platform client address", () => {
+    const headers = new Headers({
+      "x-forwarded-for": "203.0.113.9, 198.51.100.8",
+      "x-real-ip": "203.0.113.9",
+      "x-vercel-forwarded-for": "192.0.2.10",
+    });
+    expect(platformClientAddress(headers)).toBe("192.0.2.10");
+    expect(platformClientAddress(new Headers({ "x-forwarded-for": "203.0.113.9" }))).toBe("shared");
+    expect(platformClientAddress(new Headers({ "x-vercel-forwarded-for": "not-an-ip" }))).toBe("shared");
+  });
+});
+
 describe("device location", () => {
-  it("explains a blocked location, a timeout, and an unavailable position separately", () => {
-    const denied = locationFailureMessage("denied");
-    expect(denied).toContain("blocked by your browser or device");
-    expect(denied).toContain("System Settings > Privacy & Security > Location Services");
-    expect(denied).toContain("Safari > Settings > Websites > Location > Ask");
-    expect(denied).toContain("Settings > Privacy & Security > Location Services > Safari Websites > Ask Next Time");
-    expect(denied).toContain("draw an area or type a place");
+  it("keeps a timeout message and stays quiet when location is denied or unavailable", () => {
     expect(locationFailureMessage("timeout")).toContain("timed out");
-    expect(locationFailureMessage("unavailable")).toContain("unavailable");
-    expect(locationFailureMessage("timeout")).not.toBe(locationFailureMessage("unavailable"));
-    expect(locationFailureMessage("denied")).not.toContain("Location permission was denied");
+    expect(locationFailureMessage("unsupported")).toContain("does not share location");
   });
 
   it("asks for a position in the click turn, then reports denial, timeout, or success once", async () => {
@@ -262,10 +268,10 @@ describe("device location", () => {
     requestDeviceLocation(() => undefined, (message) => deniedErrors.push(message), denied.sources);
     expect(denied.calls).toBe(1);
     expect(denied.options?.timeout).toBe(LOCATION_TIMEOUT_MS);
-    expect(deniedErrors[0]).toContain("Ask Next Time");
+    expect(deniedErrors).toHaveLength(0);
     denied.resolveStatus({ state: "denied" });
     await Promise.resolve();
-    expect(deniedErrors).toHaveLength(1);
+    expect(deniedErrors).toHaveLength(0);
 
     const timedOut = locationDouble((_success, error) => error(positionError(3)));
     const timeoutErrors: string[] = [];
@@ -276,7 +282,7 @@ describe("device location", () => {
     const missing = locationDouble((_success, error) => error(positionError(2)));
     const missingErrors: string[] = [];
     requestDeviceLocation(() => undefined, (message) => missingErrors.push(message), missing.sources);
-    expect(missingErrors[0]).toContain("unavailable");
+    expect(missingErrors).toHaveLength(0);
 
     const found = locationDouble((success) => {
       success({ coords: { longitude: -97.4, latitude: 27.8 } } as GeolocationPosition);
