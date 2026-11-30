@@ -75,13 +75,15 @@ export function ResultsPanel({
   onOpenSources: () => void;
   areaSaved: boolean;
 }) {
-  const commercial = buildCommercialCards(center);
+  const handoffs = buildCommercialCards(center);
   const selected =
     results.find((result) => result.id === selectedId) ??
-    commercial.find((result) => result.id === selectedId) ??
+    handoffs.find((result) => result.id === selectedId) ??
     null;
   const scenes = visibleScenes(results, access, sourceFocus, sort);
-  const showCommercial = access !== "free" && (sourceFocus == null || !CATALOG_BY_ID[sourceFocus]?.searchable);
+  const showHandoffs = sourceFocus == null || !CATALOG_BY_ID[sourceFocus]?.searchable;
+  const accountCards = showHandoffs && access !== "paid" ? handoffs.filter((result) => result.priceKind === "free") : [];
+  const quoteCards = showHandoffs && access !== "free" ? handoffs.filter((result) => result.priceKind === "quote") : [];
 
   return (
     <aside className="glass pointer-events-auto flex h-[min(62dvh,560px)] w-full flex-col overflow-hidden rounded-3xl md:h-full md:max-h-none md:w-[400px]">
@@ -151,15 +153,15 @@ export function ResultsPanel({
             <label className="mt-3 block text-xs text-muted">
               Cloud cover up to {cloud}%
               <Slider thumbLabel="Maximum cloud cover" value={[cloud]} min={0} max={100} step={5} onValueCommit={(value) => onCloud(value[0] ?? cloud)} className="mt-2" />
-              <span className="mt-1 block">Scenes that omit cloud cover stay in the list. Radar ignores this.</span>
+              <span className="mt-1 block">Applies to Sentinel-2 and Landsat on the next search. Radar, NAIP, and scenes with no cloud value stay in the list.</span>
             </label>
             <div className="mt-3 flex items-center gap-2">
               <label className="text-xs text-muted">
                 Sort
                 <select value={sort} onChange={(event) => onSort(event.target.value as ResultSort)} className="mt-1 h-9 rounded-lg border border-black/10 bg-white px-2 text-sm text-ink">
-                  <option value="newest">Newest</option>
-                  <option value="sharpest">Sharpest</option>
-                  <option value="clearest">Clearest</option>
+                  <option value="newest">Date, newest</option>
+                  <option value="sharpest">Resolution, finest</option>
+                  <option value="clearest">Cloud cover, clearest</option>
                 </select>
               </label>
               <button type="button" className="ml-auto text-xs font-medium text-blue" onClick={onSaveArea} disabled={!center}>
@@ -233,23 +235,24 @@ export function ResultsPanel({
                   </li>
                 ))}
               </ul>
-              {showCommercial ? (
-                <div className="mt-4">
-                  <p className="text-xs font-medium text-muted">Paid catalogs — not searched</p>
-                  <p className="mt-1 text-xs leading-5 text-muted">
-                    These are not scenes. Each one opens the provider, where you need your own account. A shared link does not include their imagery.
-                  </p>
-                  <ul className="mt-2 grid gap-1">
-                    {commercial.map((result) => (
-                      <li key={result.id}>
-                        <SceneRow result={result} onSelect={() => onSelect(result.id)} />
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+              {accountCards.length > 0 ? (
+                <HandoffGroup
+                  title="Official portals — not searched"
+                  note="Sentinel and Landsat above come from public mirrors. These links open the official catalogs, where a free account is required. A shared link does not sign anyone in."
+                  cards={accountCards}
+                  onSelect={onSelect}
+                />
+              ) : null}
+              {quoteCards.length > 0 ? (
+                <HandoffGroup
+                  title="Quote only — not searched"
+                  note="PlanetScope, SkySat, Maxar, and Airbus are not scenes and have no price. Each card opens the provider. You need your own account, and a shared link does not include their imagery."
+                  cards={quoteCards}
+                  onSelect={onSelect}
+                />
               ) : null}
               <button type="button" className="mt-3 text-xs font-medium text-blue" onClick={onOpenSources}>
-                Which catalogs are searched, and what is left out
+                About the catalogs Nadir searches
               </button>
             </div>
           </>
@@ -274,7 +277,7 @@ function SceneRow({ result, onSelect }: { result: ImageryResult; onSelect: () =>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
           <span className="h-2 w-2 rounded-full" style={{ background: catalogColor(result.sourceId) }} />
-          <span className="truncate text-sm font-medium">{result.catalogLink ? result.providerName : result.sourceName}</span>
+          <span className="truncate text-sm font-medium">{result.catalogLink ? (CATALOG_BY_ID[result.sourceId]?.label ?? result.sourceName) : result.sourceName}</span>
           <span className="ml-auto shrink-0 text-xs text-muted">{result.priceLabel}</span>
         </span>
         <span className="mt-0.5 block truncate text-[13px] text-muted">
@@ -408,6 +411,32 @@ function FavoritesList({
         </li>
       ))}
     </ul>
+  );
+}
+
+function HandoffGroup({
+  title,
+  note,
+  cards,
+  onSelect,
+}: {
+  title: string;
+  note: string;
+  cards: ImageryResult[];
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <div className="mt-4">
+      <p className="text-xs font-medium text-muted">{title}</p>
+      <p className="mt-1 text-xs leading-5 text-muted">{note}</p>
+      <ul className="mt-2 grid gap-1">
+        {cards.map((result) => (
+          <li key={result.id}>
+            <SceneRow result={result} onSelect={() => onSelect(result.id)} />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

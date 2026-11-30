@@ -18,7 +18,7 @@ Open http://127.0.0.1:3457. No API key is required. `npm test` runs the unit tes
 - Search a place or address, or type coordinates with latitude first (`37.7749, -122.4194` or `37.7749 N, 122.4194 W`).
 - Draw a rectangle, or drop a GeoJSON, KML, KMZ, or zipped shapefile (`.shp`, `.dbf`, and `.shx`) onto the map. The polygon is the search area.
 - **Search this area** uses the current map view. Views larger than about 200 by 200 km (40,000 km²) are refused.
-- Filter **All**, **Free**, or **Paid**. Free results come from the catalogs below. Paid rows are not scenes: they open Planet, Maxar, or Airbus, where you need your own account.
+- Filter **All**, **Free**, or **Paid**. Free scenes come from the catalogs that are searched. **Free** also lists Copernicus Data Space and USGS EarthExplorer as links that need your own free account. **Paid** lists PlanetScope, SkySat, Maxar, and Airbus as quote-only cards. None of those cards is a scene.
 - Select a scene to preview it when the provider publishes a browse image or map tiles. The large number is the scene’s native resolution in meters. The picture on the map is a preview, not the full-resolution file.
 - Download is offered only when the catalog publishes an authorized file. Landsat and NAIP downloads are short-lived public links from Planetary Computer. Paid imagery is not purchased inside Nadir.
 - Favorites are stored in this browser only (`localStorage`, up to 100). Share copies a link to the view, the area, the filters, and the selected result when there is one. A shared link searches the public catalogs again. It does not sign the recipient into a provider.
@@ -36,11 +36,20 @@ Open http://127.0.0.1:3457. No API key is required. `npm test` runs the unit tes
 
 Each search returns up to 12 of the newest scenes per optical or radar catalog, and up to 8 overlapping Maxar events. A source can fail on its own; the others still appear, with the error named in the panel.
 
-The default date range is the last three years, so a recent NAIP flight is included. Presets cover 90 days, 1 year, 3 years, and 5 years. The maximum span is 10 years. Cloud cover defaults to 40% and applies only to Sentinel-2 and Landsat. Scenes that omit cloud cover, and all radar, stay in the list.
+The default date range is the last three years, so a recent NAIP flight is included. Presets cover 90 days, 1 year, 3 years, and 5 years. The maximum span is 10 years. Cloud cover defaults to 40% and applies only to the optical catalogs that publish it: Sentinel-2 and Landsat. Changing the dates or the cloud limit runs the search again. Radar, NAIP, OpenAerialMap, and scenes that omit cloud cover stay in the list. Sort the returned scenes by date, by resolution, or by cloud cover.
 
-## Catalogs that are not searched
+## Portals that are linked, not searched
 
-Planet (PlanetScope, SkySat), Maxar commercial (WorldView, GeoEye), and Airbus (Pléiades Neo, SPOT) appear under **Paid** as handoff cards. The resolution and price on those cards are product descriptions: “Quote required,” not a discovered scene. Nadir does not call those APIs, because an unauthenticated search would spend someone else’s quota or fail closed. Opening the provider is the ordering path.
+| Portal | What it is | What Nadir does |
+| --- | --- | --- |
+| [Copernicus Data Space](https://browser.dataspace.copernicus.eu/) | Official Sentinel-2 and Sentinel-1 archive | Link only. A free Copernicus account is required there. Nadir already searches a public AWS mirror of the same missions. |
+| [USGS EarthExplorer](https://earthexplorer.usgs.gov/) | Official USGS catalog, including Landsat | Link only. A free USGS account is required to order files. Landsat results in Nadir come from Planetary Computer. |
+| [Planet Explorer](https://www.planet.com/explorer/) — PlanetScope | Commercial daily imagery, about 3.7 m | Quote only. The archive is not searched. |
+| Planet Explorer — SkySat | Commercial high-resolution imagery, about 0.50 m | Quote only. Separate from PlanetScope so the two products are not mixed. |
+| [Maxar Discover](https://discover.maxar.com/) | WorldView and GeoEye | Quote only. Separate from Maxar Open Data. |
+| [Airbus OneAtlas](https://oneatlas.airbus.com/) | Pléiades Neo and SPOT | Quote only. |
+
+Nadir does not call the commercial APIs. An unauthenticated search would spend someone else’s quota or fail closed. Opening the provider is the ordering path. A shared link does not include a scene, a price, or a login.
 
 ## Basemap
 
@@ -61,6 +70,14 @@ To add a catalog later, add a server-side source next to the profiles in `lib/se
 - Favorites never leave the browser. A polygon that would make a share link longer than about 6,000 characters is replaced by its bounding box, and the share dialog says so.
 - Maxar Open Data in the app is the snapshot in `data/maxar-events.json`. `npm run maxar-index` refreshes it from the public catalog.
 
-## Licenses
+## Credit
 
-Imagery licenses stay with the providers: Copernicus Sentinel data, USGS/NASA public domain, USDA public domain, contributor terms on OpenAerialMap, and CC BY-NC 4.0 for Maxar Open Data. Basemap attribution is on the map.
+Developed by Jose Luis Landivar Scott, Texas A&M AgriLife Research.
+
+How to cite: Landivar Scott, Jose Luis. Nadir. Texas A&M AgriLife Research, 2026.
+
+## License
+
+Nadir is released under the MIT License. See [LICENSE](LICENSE).
+
+Imagery licenses stay with the providers: Copernicus Sentinel data, USGS/NASA public domain, USDA public domain, contributor terms on OpenAerialMap, and CC BY-NC 4.0 for Maxar Open Data. Basemap attribution is on the map. Do not commit provider credentials. This repository reads no API keys. If a later catalog needs a token, put it in a server environment variable that is not prefixed with `NEXT_PUBLIC_`.

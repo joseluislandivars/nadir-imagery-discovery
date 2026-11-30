@@ -142,16 +142,23 @@ describe("catalog normalization", () => {
     expect(result?.needsOwnAccount).toBe(false);
   });
 
-  it("keeps paid catalogs as quotes instead of scenes", () => {
+  it("keeps paid catalogs as quotes and official portals as account links", () => {
     const cards = buildCommercialCards([-122.4194, 37.7749]);
-    expect(cards.map((card) => card.id).sort()).toEqual(["airbus", "maxar", "planet"]);
+    const quotes = cards.filter((card) => card.priceKind === "quote");
+    const accounts = cards.filter((card) => card.priceLabel === "Free account");
+    expect(quotes.map((card) => card.id).sort()).toEqual(["airbus", "maxar", "planet", "skysat"]);
+    expect(accounts.map((card) => card.id).sort()).toEqual(["copernicus-dataspace", "usgs-earthexplorer"]);
     for (const card of cards) {
       expect(card.catalogLink).toBe(true);
       expect(card.needsOwnAccount).toBe(true);
-      expect(card.priceLabel).toBe("Quote required");
-      expect(card.preview).toEqual({ type: "none", reason: "This archive was not searched, so there is no scene to preview." });
+      expect(card.preview).toEqual({ type: "none", reason: "This portal was not searched, so there is no scene to preview." });
       expect(card.assets).toEqual([]);
     }
+    for (const card of quotes) expect(card.priceLabel).toBe("Quote required");
+    const copernicus = accounts.find((card) => card.id === "copernicus-dataspace");
+    expect(copernicus?.externalUrl).toContain("lat=37.77490");
+    expect(copernicus?.externalUrl).toContain("lng=-122.41940");
+    expect(accounts.find((card) => card.id === "usgs-earthexplorer")?.externalUrl).toBe("https://earthexplorer.usgs.gov/");
   });
 
   it("sorts unknown resolution and cloud after measured scenes", () => {

@@ -22,10 +22,12 @@ export function SearchBar({
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const chosenQuery = useRef<string | null>(null);
   const interpreted = interpretQuery(query);
   const shownMessage = interpreted.type === "invalid-coordinates" ? interpreted.message : message;
 
   useEffect(() => {
+    if (chosenQuery.current === query) return;
     if (interpreted.type !== "text" || query.trim().length < 2) return;
     const handle = window.setTimeout(async () => {
       abortRef.current?.abort();
@@ -57,7 +59,10 @@ export function SearchBar({
   }, [query, interpreted.type]);
 
   function choosePlace(place: PlaceSuggestion) {
+    chosenQuery.current = place.label;
+    abortRef.current?.abort();
     setQuery(place.label);
+    setPlaces([]);
     setOpen(false);
     onPlace(place);
   }
@@ -93,6 +98,7 @@ export function SearchBar({
           className="h-full w-full bg-transparent text-[15px] outline-none placeholder:text-[#8e8e93]"
           onChange={(event) => {
             const next = event.target.value;
+            chosenQuery.current = null;
             setQuery(next);
             const reading = interpretQuery(next);
             if (reading.type === "text" && next.trim().length < 2) {

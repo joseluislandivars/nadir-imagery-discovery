@@ -209,8 +209,20 @@ export const MapCanvas = forwardRef<MapHandle, {
     image.src = previewPath;
   }, [preview]);
 
-  function syncOverlays(map: maplibregl.Map | null) {
-    if (!map || !map.isStyleLoaded()) return;
+const pendingSync = new WeakMap<maplibregl.Map, boolean>();
+
+function syncOverlays(map: maplibregl.Map | null) {
+  if (!map) return;
+  if (!map.isStyleLoaded()) {
+    if (!pendingSync.get(map)) {
+      pendingSync.set(map, true);
+      map.once("idle", () => {
+        pendingSync.set(map, false);
+        syncOverlays(map);
+      });
+    }
+    return;
+  }
     ensureBase(map);
     const overlay = overlayRef.current;
     setGeoJSON(

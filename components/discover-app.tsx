@@ -12,12 +12,12 @@ import { Toolbar } from "@/components/toolbar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Slider } from "@/components/ui/slider";
-import { SEARCHABLE_IDS } from "@/lib/catalog";
+import { HANDOFF_IDS, SEARCHABLE_IDS } from "@/lib/catalog";
 import { buildCommercialCards } from "@/lib/commercial";
 import { loadFavorites, storeFavorites } from "@/lib/favorites";
 import { parseAreaFile } from "@/lib/files";
 import { defaultDateRange, formatAreaKm2, formatCoordinates } from "@/lib/format";
-import { AreaError, areaKm2, bboxPolygon, boxAround, centroid, geometryBBox, MAX_AREA_KM2 } from "@/lib/geo";
+import { AreaError, areaKm2, bboxPolygon, boxAround, centroid, geometryBBox, MAX_AREA_KM2, validateAndCleanGeometry } from "@/lib/geo";
 import { readShare, writeShare } from "@/lib/share";
 import type {
   AccessFilter,
@@ -208,7 +208,7 @@ export function DiscoverApp() {
   }
 
   async function revealItem(id: string, current: ImageryResult[]) {
-    if (current.some((result) => result.id === id) || ["planet", "maxar", "airbus"].includes(id)) {
+    if (current.some((result) => result.id === id) || HANDOFF_IDS.includes(id)) {
       setSelectedId(id);
       setPreviewHidden(false);
       return;
@@ -238,17 +238,26 @@ export function DiscoverApp() {
 
   function choosePlace(place: PlaceSuggestion) {
     if (place.bbox) {
-      const geometry = bboxPolygon(place.bbox);
       try {
-        if (areaKm2(geometry) <= MAX_AREA_KM2) {
-          applyArea(geometry, place.label, null);
+        const geometry = bboxPolygon(place.bbox);
+        const km2 = areaKm2(geometry);
+        if (km2 >= 0.01 && km2 <= MAX_AREA_KM2) {
+          applyArea(validateAndCleanGeometry(geometry), place.label, null);
           return;
         }
+        applyArea(
+          boxAround(place.lng, place.lat, 8),
+          place.label,
+          km2 > MAX_AREA_KM2
+            ? `Showing an 8 km box around ${place.label}. The full place is too large to search at once.`
+            : `Showing an 8 km box around ${place.label}. The place boundary is too small to search on its own.`,
+        );
+        return;
       } catch {
-        // Fall through to a smaller box around the point.
+        // Use a box around the point when the boundary cannot be searched.
       }
     }
-    applyArea(boxAround(place.lng, place.lat, 8), place.label, `Showing an 8 km box around ${place.label}. The full place is too large to search at once.`);
+    applyArea(boxAround(place.lng, place.lat, 8), place.label, `Showing an 8 km box around ${place.label}.`);
   }
 
   function chooseCoordinate(lat: number, lng: number) {
@@ -518,7 +527,7 @@ export function DiscoverApp() {
                   Try San Francisco
                 </button>
                 <button type="button" className="h-9 rounded-full bg-black/5 px-3 text-sm font-medium" onClick={() => setSourcesOpen(true)}>
-                  Catalogs
+                  About
                 </button>
               </div>
             </section>

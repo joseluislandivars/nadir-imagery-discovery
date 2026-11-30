@@ -44,7 +44,7 @@ export function Toolbar({
   onShare: () => void;
 }) {
   return (
-    <div className="flex flex-row flex-wrap gap-2 md:flex-col">
+    <div className="pointer-events-auto flex flex-row flex-wrap gap-2 md:flex-col">
       <Group>
         <Tool label="Zoom in" onClick={onZoomIn}><Plus className="h-4 w-4" /></Tool>
         <Tool label="Zoom out" onClick={onZoomOut}><Minus className="h-4 w-4" /></Tool>
@@ -131,9 +131,10 @@ function BasemapButton({ basemap, onBasemap }: { basemap: BasemapId; onBasemap: 
 
 function UploadButton({ onFile }: { onFile: (file: File) => void }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <Tooltip label="Upload an area">
         <PopoverTrigger asChild>
           <button type="button" aria-label="Upload an area" className="grid h-10 w-10 place-items-center hover:bg-black/5">
@@ -163,6 +164,7 @@ function UploadButton({ onFile }: { onFile: (file: File) => void }) {
             event.target.value = "";
             if (!file) return;
             setError(null);
+            setOpen(false);
             try {
               onFile(file);
             } catch (caught) {
@@ -177,11 +179,12 @@ function UploadButton({ onFile }: { onFile: (file: File) => void }) {
 }
 
 function CoordinateButton({ onCoordinates }: { onCoordinates: (lat: number, lng: number) => void }) {
+  const [open, setOpen] = useState(false);
   const [lat, setLat] = useState("");
   const [lng, setLng] = useState("");
   const [error, setError] = useState<string | null>(null);
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <Tooltip label="Enter coordinates">
         <PopoverTrigger asChild>
           <button type="button" aria-label="Enter coordinates" className="grid h-10 w-10 place-items-center hover:bg-black/5">
@@ -206,6 +209,7 @@ function CoordinateButton({ onCoordinates }: { onCoordinates: (lat: number, lng:
               return;
             }
             setError(null);
+            setOpen(false);
             onCoordinates(latitude, longitude);
           }}
         >

@@ -1,5 +1,8 @@
 export type CatalogCost = "free" | "paid";
 
+/** search: queried in Nadir. account: official portal, free registration. quote: commercial handoff. */
+export type CatalogRole = "search" | "account" | "quote";
+
 export type Catalog = {
   id: string;
   label: string;
@@ -10,6 +13,9 @@ export type Catalog = {
   resolution: string;
   cost: CatalogCost;
   searchable: boolean;
+  role: CatalogRole;
+  portalUrl: string | null;
+  portalLabel: string | null;
   color: string;
   licenseSummary: string;
   licenseUrl: string | null;
@@ -21,11 +27,11 @@ export type Catalog = {
 
 export const LIMITATIONS = [
   "Nadir searches a fixed set of public catalogs. It does not index every satellite or aerial image.",
-  "Sentinel-2 and Sentinel-1 come from Element 84 Earth Search, a public AWS mirror of Copernicus data, not from the Copernicus Data Space portal.",
-  "Landsat and NAIP come from the Microsoft Planetary Computer mirror, not from USGS EarthExplorer.",
+  "Sentinel-2 and Sentinel-1 results come from Element 84 Earth Search, a public AWS mirror. Copernicus Data Space is only a link, and a free account is required there.",
+  "Landsat and NAIP come from the Microsoft Planetary Computer mirror. USGS EarthExplorer is only a link, and a free USGS account is required there.",
   "OpenAerialMap only includes imagery people have uploaded. Most places have none.",
   "Maxar Open Data is a list of disaster-response events under a non-commercial license. It is not Maxar's commercial archive, and Nadir lists events rather than every scene inside them.",
-  "Planet, Maxar commercial, and Airbus archives are not searched. Those cards open the provider, where you need your own account.",
+  "PlanetScope, SkySat, Maxar commercial, and Airbus are quote-only. Nadir does not search those archives and cannot show a price.",
   "A preview on the map is a browse image or a rendered tile. It is not the full-resolution file.",
   "The satellite basemap is only a reference mosaic for navigation. It is not one of the scenes in the results.",
 ];
@@ -41,6 +47,9 @@ export const CATALOGS: Catalog[] = [
     resolution: "10 m true color. Other bands are 20 m or 60 m.",
     cost: "free",
     searchable: true,
+    role: "search",
+    portalUrl: null,
+    portalLabel: null,
     color: "#0A84FF",
     licenseSummary: "Free under the Copernicus Sentinel Data Legal Notice. Attribution is requested.",
     licenseUrl: "https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice",
@@ -59,6 +68,9 @@ export const CATALOGS: Catalog[] = [
     resolution: "30 m optical bands. Thermal is 100 m.",
     cost: "free",
     searchable: true,
+    role: "search",
+    portalUrl: null,
+    portalLabel: null,
     color: "#30D158",
     licenseSummary: "Public domain.",
     licenseUrl: "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
@@ -77,6 +89,9 @@ export const CATALOGS: Catalog[] = [
     resolution: "Usually 0.60 m or 1 m. The scene record gives the exact value.",
     cost: "free",
     searchable: true,
+    role: "search",
+    portalUrl: null,
+    portalLabel: null,
     color: "#FF9F0A",
     licenseSummary: "Public domain.",
     licenseUrl: null,
@@ -95,6 +110,9 @@ export const CATALOGS: Catalog[] = [
     resolution: "About 20 m in interferometric wide mode.",
     cost: "free",
     searchable: true,
+    role: "search",
+    portalUrl: null,
+    portalLabel: null,
     color: "#BF5AF2",
     licenseSummary: "Free under the Copernicus Sentinel Data Legal Notice. Attribution is requested.",
     licenseUrl: "https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice",
@@ -113,6 +131,9 @@ export const CATALOGS: Catalog[] = [
     resolution: "Varies by upload. Often a few centimeters.",
     cost: "free",
     searchable: true,
+    role: "search",
+    portalUrl: null,
+    portalLabel: null,
     color: "#32ADE6",
     licenseSummary: "Set by each contributor, often a Creative Commons license.",
     licenseUrl: "https://openaerialmap.org/",
@@ -131,6 +152,9 @@ export const CATALOGS: Catalog[] = [
     resolution: "Typically about 0.30–0.50 m. The event index has no single measured value.",
     cost: "free",
     searchable: true,
+    role: "search",
+    portalUrl: null,
+    portalLabel: null,
     color: "#FF375F",
     licenseSummary: "CC BY-NC 4.0. Non-commercial use, with attribution.",
     licenseUrl: "https://creativecommons.org/licenses/by-nc/4.0/",
@@ -140,15 +164,60 @@ export const CATALOGS: Catalog[] = [
     download: "Scene files are linked from the event catalog, not downloaded from this list.",
   },
   {
+    id: "copernicus-dataspace",
+    label: "Copernicus Data Space",
+    providerName: "ESA Copernicus",
+    sourceName: "Sentinel-2 and Sentinel-1",
+    short: "Official Sentinel portal. A free account is required.",
+    coverage: "The same Sentinel-2 and Sentinel-1 missions Nadir searches through the public AWS mirror.",
+    resolution: "About 10 m for Sentinel-2 true color and about 20 m for Sentinel-1 radar.",
+    cost: "free",
+    searchable: false,
+    role: "account",
+    portalUrl: "https://browser.dataspace.copernicus.eu/",
+    portalLabel: "Open Copernicus Browser",
+    color: "#5E5CE6",
+    licenseSummary: "Free under the Copernicus Sentinel Data Legal Notice after you register.",
+    licenseUrl: "https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice",
+    limitations: "This portal is not queried. Use a searched Sentinel scene to preview and download the public mirror. A shared link does not sign the recipient into Copernicus.",
+    modality: "Optical and radar",
+    preview: "Not from this card. Select a searched Sentinel scene for a preview.",
+    download: "Sign in at Copernicus Data Space and download from their archive with your own free account.",
+  },
+  {
+    id: "usgs-earthexplorer",
+    label: "USGS EarthExplorer",
+    providerName: "USGS",
+    sourceName: "Landsat and other USGS holdings",
+    short: "Official USGS catalog. Downloads need a free account.",
+    coverage: "Landsat worldwide, plus other USGS collections Nadir does not search.",
+    resolution: "Landsat optical bands are 30 m. Other USGS collections differ.",
+    cost: "free",
+    searchable: false,
+    role: "account",
+    portalUrl: "https://earthexplorer.usgs.gov/",
+    portalLabel: "Open EarthExplorer",
+    color: "#64D2FF",
+    licenseSummary: "Landsat is public domain. EarthExplorer still requires a free USGS registration to order files.",
+    licenseUrl: "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
+    limitations: "EarthExplorer is not queried. Landsat in the results comes from Planetary Computer. A shared link does not include a USGS login.",
+    modality: "Optical",
+    preview: "Not from this card. Select a searched Landsat scene for rendered tiles.",
+    download: "Order from EarthExplorer with your own free USGS account.",
+  },
+  {
     id: "planet",
-    label: "Planet",
+    label: "PlanetScope",
     providerName: "Planet",
-    sourceName: "PlanetScope and SkySat",
-    short: "Commercial daily imagery and high-resolution tasking.",
-    coverage: "Global where Planet has collected or can task a satellite.",
-    resolution: "About 3.7 m for PlanetScope and about 0.50 m for SkySat.",
+    sourceName: "PlanetScope",
+    short: "Commercial daily optical imagery. Quote only.",
+    coverage: "Global where Planet has collected PlanetScope imagery.",
+    resolution: "About 3.7 m.",
     cost: "paid",
     searchable: false,
+    role: "quote",
+    portalUrl: "https://www.planet.com/explorer/",
+    portalLabel: "Open Planet Explorer",
     color: "#8E8E93",
     licenseSummary: "Commercial license. Pricing is a subscription or a quote.",
     licenseUrl: "https://www.planet.com/",
@@ -156,6 +225,27 @@ export const CATALOGS: Catalog[] = [
     modality: "Optical",
     preview: "Not available here.",
     download: "Open Planet Explorer with your own account.",
+  },
+  {
+    id: "skysat",
+    label: "SkySat",
+    providerName: "Planet",
+    sourceName: "SkySat",
+    short: "Commercial high-resolution tasking and archive. Quote only.",
+    coverage: "Global where Planet has tasked or archived a SkySat collect.",
+    resolution: "About 0.50 m.",
+    cost: "paid",
+    searchable: false,
+    role: "quote",
+    portalUrl: "https://www.planet.com/explorer/",
+    portalLabel: "Open Planet Explorer",
+    color: "#8E8E93",
+    licenseSummary: "Commercial license. Price requires a quote.",
+    licenseUrl: "https://www.planet.com/products/high-resolution-satellite-imagery/",
+    limitations: "Nadir does not search SkySat. This card is not a scene and has no price.",
+    modality: "Optical",
+    preview: "Not available here.",
+    download: "Request a quote in Planet Explorer with your own account.",
   },
   {
     id: "maxar",
@@ -167,6 +257,9 @@ export const CATALOGS: Catalog[] = [
     resolution: "About 0.30 m panchromatic for recent WorldView satellites.",
     cost: "paid",
     searchable: false,
+    role: "quote",
+    portalUrl: "https://discover.maxar.com/",
+    portalLabel: "Open Maxar Discover",
     color: "#8E8E93",
     licenseSummary: "Commercial license. Price requires a quote.",
     licenseUrl: "https://www.maxar.com/",
@@ -185,6 +278,9 @@ export const CATALOGS: Catalog[] = [
     resolution: "About 0.30 m for Pléiades Neo and about 1.5 m for SPOT.",
     cost: "paid",
     searchable: false,
+    role: "quote",
+    portalUrl: "https://oneatlas.airbus.com/",
+    portalLabel: "Open Airbus OneAtlas",
     color: "#8E8E93",
     licenseSummary: "Commercial license. Price requires a quote.",
     licenseUrl: "https://www.intelligence-airbusds.com/",
@@ -201,6 +297,8 @@ export const CATALOG_BY_ID = Object.fromEntries(CATALOGS.map((catalog) => [catal
 >;
 
 export const SEARCHABLE_IDS = CATALOGS.filter((catalog) => catalog.searchable).map((catalog) => catalog.id);
+
+export const HANDOFF_IDS = CATALOGS.filter((catalog) => catalog.role !== "search").map((catalog) => catalog.id);
 
 export function catalogColor(id: string): string {
   return CATALOG_BY_ID[id]?.color ?? "#8E8E93";
