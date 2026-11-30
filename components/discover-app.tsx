@@ -18,6 +18,7 @@ import { loadFavorites, storeFavorites } from "@/lib/favorites";
 import { parseAreaFile } from "@/lib/files";
 import { defaultDateRange, formatAreaKm2, formatCoordinates } from "@/lib/format";
 import { AreaError, areaKm2, bboxPolygon, boxAround, centroid, geometryBBox, MAX_AREA_KM2, validateAndCleanGeometry } from "@/lib/geo";
+import { requestDeviceLocation } from "@/lib/locate";
 import { readShare, writeShare } from "@/lib/share";
 import { withinCloudLimit } from "@/lib/view-results";
 import type {
@@ -290,14 +291,14 @@ export function DiscoverApp() {
     }
   }
 
-  async function locate() {
-    try {
-      const point = await mapRef.current?.locate();
-      if (!point) return;
-      applyArea(boxAround(point.lng, point.lat, 8), "My location", null);
-    } catch (caught) {
-      toast.error(caught instanceof Error ? caught.message : "Location is unavailable.");
-    }
+  function locate() {
+    requestDeviceLocation(
+      (point) => {
+        mapRef.current?.showLocation(point.lng, point.lat);
+        applyArea(boxAround(point.lng, point.lat, 8), "My location", null);
+      },
+      (message) => toast.error(message, { duration: 14_000 }),
+    );
   }
 
   function searchView() {
@@ -514,7 +515,7 @@ export function DiscoverApp() {
             drawMode={drawMode}
             onZoomIn={() => mapRef.current?.zoomIn()}
             onZoomOut={() => mapRef.current?.zoomOut()}
-            onLocate={() => void locate()}
+            onLocate={locate}
             onBasemap={setBasemap}
             onToggleDraw={() => setDrawMode((value) => !value)}
             onFile={(file) => void chooseFile(file)}

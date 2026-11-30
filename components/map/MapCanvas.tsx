@@ -22,7 +22,7 @@ export type MapFootprint = {
 export type MapHandle = {
   zoomIn: () => void;
   zoomOut: () => void;
-  locate: () => Promise<{ lng: number; lat: number }>;
+  showLocation: (lng: number, lat: number) => void;
   fit: (bbox: BBox) => void;
   fly: (lng: number, lat: number, zoom?: number) => void;
   getView: () => { center: [number, number]; zoom: number; bounds: BBox };
@@ -80,30 +80,12 @@ export const MapCanvas = forwardRef<MapHandle, {
       whenStyleReady(map, () => map.flyTo({ center: [lng, lat], zoom, essential: true }));
     },
     getView: () => readView(mapRef.current),
-    locate: () =>
-      new Promise((resolve, reject) => {
-        if (!navigator.geolocation) {
-          reject(new Error("This browser does not share location."));
-          return;
-        }
-        navigator.geolocation.getCurrentPosition(
-          (position) => {
-            const next: [number, number] = [position.coords.longitude, position.coords.latitude];
-            locationRef.current = next;
-            syncOverlays(mapRef.current);
-            mapRef.current?.flyTo({ center: next, zoom: 13, essential: true });
-            resolve({ lng: next[0], lat: next[1] });
-          },
-          (error) => {
-            if (error.code === error.PERMISSION_DENIED) {
-              reject(new Error("Location permission was denied. Search for a place or enter coordinates."));
-              return;
-            }
-            reject(new Error("Your location could not be determined."));
-          },
-          { enableHighAccuracy: true, timeout: 12_000, maximumAge: 30_000 },
-        );
-      }),
+    showLocation: (lng, lat) => {
+      const next: [number, number] = [lng, lat];
+      locationRef.current = next;
+      syncOverlays(mapRef.current);
+      mapRef.current?.flyTo({ center: next, zoom: 13, essential: true });
+    },
   }));
 
   useEffect(() => {
