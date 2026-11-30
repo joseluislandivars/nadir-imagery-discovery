@@ -1,6 +1,7 @@
 import { CATALOGS, type Catalog } from "@/lib/catalog";
 import { formatCoordinates } from "@/lib/format";
 import { geometryBBox } from "@/lib/geo";
+import { copernicusBrowserUrl, earthExplorerUrl, type PortalTarget } from "@/lib/portals";
 import type { AreaGeometry, ImageryResult, Position } from "@/lib/types";
 
 const PLANET_EXPLORER = "https://www.planet.com/explorer/";
@@ -83,15 +84,19 @@ function handoffCard(catalog: Catalog, view: PortalView): ImageryResult {
 
 function portalHref(catalog: Catalog, view: PortalView): string | null {
   if (catalog.id === "planet" || catalog.id === "skysat") return planetExplorerHref(catalog.id, view);
-  if (!catalog.portalUrl) return null;
-  if (catalog.id === "copernicus-dataspace" && view.center) {
-    const url = new URL(catalog.portalUrl);
-    url.searchParams.set("zoom", "11");
-    url.searchParams.set("lat", view.center[1].toFixed(5));
-    url.searchParams.set("lng", view.center[0].toFixed(5));
-    return url.toString();
-  }
+  if (catalog.id === "copernicus-dataspace") return copernicusBrowserUrl(toPortalTarget(view), "sentinel-2");
+  if (catalog.id === "usgs-earthexplorer") return earthExplorerUrl(toPortalTarget(view));
   return catalog.portalUrl;
+}
+
+function toPortalTarget(view: PortalView): PortalTarget {
+  return {
+    center: view.center,
+    zoom: view.zoom ?? null,
+    bbox: view.geometry ? geometryBBox(view.geometry) : null,
+    from: view.from ?? null,
+    to: view.to ?? null,
+  };
 }
 
 function normalizePortalView(view: PortalView | [number, number] | null): PortalView {

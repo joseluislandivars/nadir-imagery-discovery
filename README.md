@@ -18,7 +18,7 @@ Open http://127.0.0.1:3457. No API key is required. `npm test` runs the unit tes
 - Search a place or address, or type coordinates with latitude first (`37.7749, -122.4194` or `37.7749 N, 122.4194 W`).
 - Draw a rectangle, or drop a GeoJSON, KML, KMZ, or zipped shapefile (`.shp`, `.dbf`, and `.shx`) onto the map. The polygon is the search area.
 - **Search this area** uses the current map view. Views larger than about 200 by 200 km (40,000 km²) are refused.
-- Filter **All**, **Free**, or **Paid**. Free scenes come from the catalogs that are searched. **Free** also lists Copernicus Data Space and USGS EarthExplorer as links that need your own free account. **Paid** lists PlanetScope, SkySat, Maxar, and Airbus as quote-only cards. PlanetScope and SkySat open Planet Explorer at the current view. None of those cards is a scene.
+- Filter **All**, **Free**, or **Paid**. Free scenes come from the catalogs that are searched. **Free** also lists Copernicus Data Space and USGS EarthExplorer as links that need your own free account. **Paid** lists PlanetScope, SkySat, Maxar, and Airbus as quote-only cards. PlanetScope and SkySat open Planet Explorer at the current view. Copernicus and EarthExplorer open at the current area, and a Sentinel or Landsat scene also links to that provider at the scene. None of those portal cards is a scene.
 - Select a scene to show it on the map. Sentinel-2, Landsat, and NAIP load tiles from the original file, so the picture stays sharp at the scene’s resolution. A quick image is only a fallback. The basemap menu can be set to None to hide the reference map.
 - Download is offered only when the catalog publishes an authorized file. Landsat and NAIP downloads are short-lived public links from Planetary Computer. Paid imagery is not purchased inside Nadir.
 - Favorites are stored in this browser only (`localStorage`, up to 100). Share copies a link to the view, the area, the filters, and the selected result when there is one. A shared link searches the public catalogs again. It does not sign the recipient into a provider.
@@ -46,8 +46,8 @@ The default date range is the last three years, so a recent NAIP flight is inclu
 | [USGS EarthExplorer](https://earthexplorer.usgs.gov/) | Official USGS catalog, including Landsat | Link only. A free USGS account is required to order files. Landsat results in Nadir come from Planetary Computer. |
 | [Planet Explorer](https://www.planet.com/explorer/) — PlanetScope | Commercial daily imagery, about 3.7 m | Quote only. The archive is not searched. |
 | Planet Explorer — SkySat | Commercial high-resolution imagery, about 0.50 m | Quote only. Separate from PlanetScope so the two products are not mixed. |
-| [Maxar Discover](https://discover.maxar.com/) | WorldView and GeoEye | Quote only. Separate from Maxar Open Data. |
-| [Airbus OneAtlas](https://oneatlas.airbus.com/) | Pléiades Neo and SPOT | Quote only. |
+| [Maxar Discover](https://xpress.maxar.com/) | WorldView and GeoEye | Quote only. Separate from Maxar Open Data. The site has no place in the URL, so the link opens Discover for you to sign in. |
+| [Airbus OneAtlas](https://data.oneatlas.airbus.com/) | Pléiades Neo and SPOT | Quote only. The site has no place in the URL, so the link opens OneAtlas Data for you to sign in. |
 
 Nadir does not call the commercial APIs. An unauthenticated search would spend someone else’s quota or fail closed. Opening the provider is the ordering path. A shared link does not include a scene, a price, or a login.
 

@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Slider } from "@/components/ui/slider";
 import { CATALOG_BY_ID, HANDOFF_IDS, SEARCHABLE_IDS } from "@/lib/catalog";
 import { buildCommercialCards, type PortalView } from "@/lib/commercial";
+import { sceneAccountLink } from "@/lib/portals";
 import { loadFavorites, storeFavorites } from "@/lib/favorites";
 import { parseAreaFile } from "@/lib/files";
 import { defaultDateRange, formatAreaKm2, formatCoordinates } from "@/lib/format";
@@ -472,6 +473,7 @@ export function DiscoverApp() {
   const selectedCandidate = findSelected(results, portalView, selectedId);
   const selected = selectedCandidate && withinCloudLimit(selectedCandidate, cloud) ? selectedCandidate : null;
   const downloadHref = selected ? fullFileHref(selected.assets) : null;
+  const accountLink = selected ? sceneAccountLink(selected) : null;
   const preview = !previewHidden && selected && !previewFailed ? previewFromResult(selected.preview, selected.bbox) : null;
   const footprints: MapFootprint[] = results
     .filter((result) => result.footprint && withinCloudLimit(result, cloud))
@@ -610,6 +612,11 @@ export function DiscoverApp() {
                 {downloadHref ? (
                   <a className="text-xs font-medium text-blue" href={downloadHref} target="_blank" rel="noreferrer">
                     Download
+                  </a>
+                ) : null}
+                {accountLink ? (
+                  <a className="text-xs font-medium text-blue" href={accountLink.href} target="_blank" rel="noreferrer">
+                    {accountLink.label}
                   </a>
                 ) : null}
               </div>

@@ -14,6 +14,7 @@ import { isSafeHttpsUrl, parseTileIndex, resolvePublicHref } from "@/lib/urls";
 import { platformClientAddress } from "@/lib/client-address";
 import { LOCATION_TIMEOUT_MS, locationFailureMessage, requestDeviceLocation } from "@/lib/locate";
 import { fullFileHref, nativeTileZoom, sentinelCogTileUrl } from "@/lib/tiles";
+import { sceneAccountLink } from "@/lib/portals";
 import { mapFootprints, visibleScenes } from "@/lib/view-results";
 
 const sf = boxAround(-122.4194, 37.7749, 8);
@@ -173,10 +174,15 @@ describe("catalog normalization", () => {
       expect(card.assets).toEqual([]);
     }
     for (const card of quotes) expect(card.priceLabel).toBe("Quote required");
-    const copernicus = accounts.find((card) => card.id === "copernicus-dataspace");
-    expect(copernicus?.externalUrl).toContain("lat=37.77490");
-    expect(copernicus?.externalUrl).toContain("lng=-122.41940");
-    expect(accounts.find((card) => card.id === "usgs-earthexplorer")?.externalUrl).toBe("https://earthexplorer.usgs.gov/");
+    const copernicus = decodeURIComponent(accounts.find((card) => card.id === "copernicus-dataspace")?.externalUrl ?? "");
+    expect(copernicus).toContain("lat=37.77490");
+    expect(copernicus).toContain("lng=-122.41940");
+    expect(copernicus).toContain("datasetId=S2_L2A_CDAS");
+    expect(copernicus).not.toContain("fromTime=");
+    const usgs = decodeURIComponent(accounts.find((card) => card.id === "usgs-earthexplorer")?.externalUrl ?? "");
+    expect(usgs).toContain("https://earthexplorer.usgs.gov/criteria");
+    expect(usgs).toContain("dataset_name=landsat_ot_c2_l2");
+    expect(usgs).toContain("[[37.70255,-122.51032],[37.70255,-122.32848],[37.84725,-122.32848],[37.84725,-122.51032],[37.70255,-122.51032]]");
     const planet = quotes.find((card) => card.id === "planet")?.externalUrl ?? "";
     const decoded = decodeURIComponent(planet);
     expect(planet.startsWith("https://www.planet.com/explorer/#/")).toBe(true);
@@ -187,8 +193,40 @@ describe("catalog normalization", () => {
     expect(decoded).toContain("geometry/POLYGON");
     const skysat = decodeURIComponent(quotes.find((card) => card.id === "skysat")?.externalUrl ?? "");
     expect(skysat).toContain("types/SkySatCollect,SkySatScene");
-    expect(quotes.find((card) => card.id === "maxar")?.externalUrl).toBe("https://discover.maxar.com/");
-    expect(quotes.find((card) => card.id === "airbus")?.externalUrl).toBe("https://oneatlas.airbus.com/");
+    expect(quotes.find((card) => card.id === "maxar")?.externalUrl).toBe("https://xpress.maxar.com/");
+    expect(quotes.find((card) => card.id === "airbus")?.externalUrl).toBe("https://data.oneatlas.airbus.com/");
+
+    const dated = buildCommercialCards({
+      center: [-97.781, 27.656],
+      zoom: 12,
+      from: "2024-10-01",
+      to: "2024-10-10",
+    });
+    const datedCopernicus = decodeURIComponent(dated.find((card) => card.id === "copernicus-dataspace")?.externalUrl ?? "");
+    expect(datedCopernicus).toContain("fromTime=2024-10-01T00:00:00.000Z");
+    expect(datedCopernicus).toContain("toTime=2024-10-10T23:59:59.999Z");
+    expect(datedCopernicus).toContain("dateMode=TIME+RANGE");
+  });
+
+  it("links a Sentinel or Landsat scene to the provider at that scene", () => {
+    const sentinel = sceneAccountLink(scene("s2", { resolutionMeters: 10, cloudCover: 4, acquiredAt: "2024-10-10T18:22:00Z" }));
+    const sentinelUrl = decodeURIComponent(sentinel?.href ?? "");
+    expect(sentinel?.label).toBe("Copernicus");
+    expect(sentinelUrl).toContain("datasetId=S2_L2A_CDAS");
+    expect(sentinelUrl).toContain("dateMode=SINGLE");
+    expect(sentinelUrl).toContain("fromTime=2024-10-10T00:00:00.000Z");
+    const radar = sceneAccountLink({
+      ...scene("s1", { resolutionMeters: 20, cloudCover: null, acquiredAt: "2024-10-10T18:22:00Z" }),
+      sourceId: "sentinel-1",
+    });
+    expect(decodeURIComponent(radar?.href ?? "")).toContain("datasetId=S1_CDAS_IW_VVVH");
+    const landsat = sceneAccountLink({
+      ...scene("ls", { resolutionMeters: 30, cloudCover: 8, acquiredAt: "2024-10-10T18:22:00Z" }),
+      sourceId: "landsat",
+    });
+    expect(landsat?.label).toBe("EarthExplorer");
+    expect(decodeURIComponent(landsat?.href ?? "")).toContain("dataset_name=landsat_ot_c2_l2");
+    expect(sceneAccountLink({ ...scene("naip", { resolutionMeters: 0.6, cloudCover: null, acquiredAt: "2024-10-10T00:00:00Z" }), sourceId: "naip" })).toBeNull();
   });
 
   it("sorts unknown resolution and cloud after measured scenes", () => {

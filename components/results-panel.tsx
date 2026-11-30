@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 import { formatAreaKm2, formatBytes } from "@/lib/format";
 import { areaKm2 } from "@/lib/geo";
 import { buildCommercialCards } from "@/lib/commercial";
+import { sceneAccountLink } from "@/lib/portals";
 import { visibleScenes, withinCloudLimit } from "@/lib/view-results";
 import type { AccessFilter, AreaGeometry, Favorite, ImageryResult, ResultSort, SourceStatus } from "@/lib/types";
 import { Slider } from "@/components/ui/slider";
@@ -315,6 +316,7 @@ function SceneRowBody({ result }: { result: ImageryResult }) {
 
 function Detail({ result, saved, onSave }: { result: ImageryResult; saved: boolean; onSave: () => void }) {
   const full = result.assets.filter((asset) => asset.role === "full");
+  const account = sceneAccountLink(result);
   const footprint = result.footprint ? formatAreaKm2(areaKm2(result.footprint)) : null;
   const rows: [string, string][] = [
     ["Date", result.acquiredLabel],
@@ -337,10 +339,19 @@ function Detail({ result, saved, onSave }: { result: ImageryResult; saved: boole
           </div>
         ))}
       </dl>
-      {result.licenseUrl ? (
-        <a className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-blue" href={result.licenseUrl} target="_blank" rel="noreferrer">
-          License <ExternalLink className="h-3 w-3" />
-        </a>
+      {result.licenseUrl || account ? (
+        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+          {result.licenseUrl ? (
+            <a className="inline-flex items-center gap-1 text-xs font-medium text-blue" href={result.licenseUrl} target="_blank" rel="noreferrer">
+              License <ExternalLink className="h-3 w-3" />
+            </a>
+          ) : null}
+          {account ? (
+            <a className="inline-flex items-center gap-1 text-xs font-medium text-blue" href={account.href} target="_blank" rel="noreferrer">
+              {account.label} <ExternalLink className="h-3 w-3" />
+            </a>
+          ) : null}
+        </div>
       ) : null}
       {result.extras.map((extra) => (
         <p key={extra.label} className="mt-2 text-xs text-muted"><span className="text-ink">{extra.label}. </span>{extra.value}</p>
@@ -353,7 +364,7 @@ function Detail({ result, saved, onSave }: { result: ImageryResult; saved: boole
         {full.slice(1).map((asset) => <AssetLinkButton key={asset.id} asset={asset} />)}
         {result.externalUrl ? (
           <a className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-medium" href={result.externalUrl} target="_blank" rel="noreferrer">
-            Catalog <ExternalLink className="h-4 w-4" />
+            {result.catalogLink ? (result.externalLabel ?? "Open") : "Catalog"} <ExternalLink className="h-4 w-4" />
           </a>
         ) : null}
         <button type="button" onClick={onSave} className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-black/10 text-sm font-medium">
