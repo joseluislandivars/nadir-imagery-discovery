@@ -60,6 +60,9 @@ describe("language", () => {
     expect(translate("pt", "Show 12 more")).toBe("Mostrar mais 12");
     expect(translate("pt", "Preparing file…")).toBe("Preparando arquivo…");
     expect(translate("pt", "Download NDVI")).toBe("Baixar NDVI");
+    expect(translate("es", "Download weather")).toBe("Descargar clima");
+    expect(translate("pt", "Download weather")).toBe("Baixar clima");
+    expect(translate("en", "Download weather")).toBe("Download weather");
     expect(translate("pt", "Download selected ({n})")).toBe("Baixar selecionadas ({n})");
     expect(translate("es", "Newest")).toBe("Más reciente");
     expect(translate("es", "Oldest")).toBe("Más antigua");

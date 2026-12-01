@@ -8,9 +8,9 @@ export function sceneResults(results: ImageryResult[]): ImageryResult[] {
 }
 
 /** Sentinel-2, Landsat, and HLS use AOI clear percent when it is known, otherwise the scene cloud. Sentinel-1 and DEM stay. */
-export function withinCloudLimit(result: ImageryResult, cloudMax: number, aoiClear?: number | null): boolean {
+export function withinCloudLimit(result: ImageryResult, cloudMax: number, aoiClear?: number | null, aoiCloud?: number | null): boolean {
   if (!CLOUD_LIMITED.has(result.sourceId)) return true;
-  return passesCloud(result, cloudMax, aoiClear);
+  return passesCloud(result, cloudMax, aoiClear, aoiCloud);
 }
 
 export function visibleScenes(
@@ -20,16 +20,18 @@ export function visibleScenes(
   sort: ResultSort,
   cloudMax = 100,
   clearById?: Record<string, number | null | undefined>,
+  cloudById?: Record<string, number | null | undefined>,
 ): ImageryResult[] {
   const scenes = sceneResults(results).filter((result) => {
     const aoiClear = clearById ? clearById[result.id] : null;
-    if (!withinCloudLimit(result, cloudMax, aoiClear)) return false;
+    const aoiCloud = cloudById ? cloudById[result.id] : undefined;
+    if (!withinCloudLimit(result, cloudMax, aoiClear, aoiCloud)) return false;
     if (sourceId && result.sourceId !== sourceId) return false;
     if (access === "free") return result.priceKind === "free";
     if (access === "paid") return result.priceKind === "quote" || result.priceKind === "subscription";
     return true;
   });
-  return scenes.sort((a, b) => compareScenes(a, b, sort, clearById));
+  return scenes.sort((a, b) => compareScenes(a, b, sort, clearById, cloudById));
 }
 
 /** Footprints stay off until asked. The selected scene can still outline. */
@@ -43,13 +45,14 @@ function compareScenes(
   b: ImageryResult,
   sort: ResultSort,
   clearById?: Record<string, number | null | undefined>,
+  cloudById?: Record<string, number | null | undefined>,
 ): number {
   if (sort === "sharpest") {
     const resolution = (a.resolutionMeters ?? Number.POSITIVE_INFINITY) - (b.resolutionMeters ?? Number.POSITIVE_INFINITY);
     if (resolution !== 0) return resolution;
   }
   if (sort === "clearest") {
-    const cloud = cloudValue(a, clearById) - cloudValue(b, clearById);
+    const cloud = cloudValue(a, clearById, cloudById) - cloudValue(b, clearById, cloudById);
     if (cloud !== 0) return cloud;
   }
   const aTime = a.acquiredAt ? Date.parse(a.acquiredAt) : 0;
@@ -57,6 +60,10 @@ function compareScenes(
   return sort === "oldest" ? aTime - bTime : bTime - aTime;
 }
 
-function cloudValue(result: ImageryResult, clearById?: Record<string, number | null | undefined>): number {
-  return sceneCloudPercent(result, clearById?.[result.id]) ?? 101;
+function cloudValue(
+  result: ImageryResult,
+  clearById?: Record<string, number | null | undefined>,
+  cloudById?: Record<string, number | null | undefined>,
+): number {
+  return sceneCloudPercent(result, clearById?.[result.id], cloudById?.[result.id]) ?? 101;
 }

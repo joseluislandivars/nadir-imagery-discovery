@@ -85,6 +85,7 @@ export const PT: Record<string, string> = {
   "Show 12 more": "Mostrar mais 12",
   NDVI: "NDVI",
   "Download NDVI": "Baixar NDVI",
+  "Download weather": "Baixar clima",
   "Area saved": "Área salva",
   "Save area": "Salvar área",
   Sources: "Fontes",

@@ -48,8 +48,10 @@ export function cloudSourcesOnly(sourceId: string): boolean {
 export function sceneCloudPercent(
   result: Pick<ImageryResult, "sourceId" | "cloudCover">,
   aoiClear: number | null | undefined,
+  aoiCloud?: number | null,
 ): number | null {
   if (!CLOUD_SOURCES.has(result.sourceId)) return null;
+  if (aoiCloud != null && Number.isFinite(aoiCloud)) return Math.max(0, Math.min(100, aoiCloud));
   if (aoiClear != null && Number.isFinite(aoiClear)) return Math.max(0, Math.min(100, 100 - aoiClear));
   return result.cloudCover;
 }
@@ -58,10 +60,11 @@ export function passesCloud(
   result: Pick<ImageryResult, "sourceId" | "cloudCover">,
   cloudMax: number,
   aoiClear: number | null | undefined,
+  aoiCloud?: number | null,
 ): boolean {
   if (!CLOUD_SOURCES.has(result.sourceId)) return true;
-  if (aoiClear === undefined) return true;
-  const cloud = sceneCloudPercent(result, aoiClear);
+  if (result.sourceId !== "sentinel-2" && aoiClear === undefined && aoiCloud == null) return true;
+  const cloud = sceneCloudPercent(result, aoiClear, aoiCloud);
   if (cloud == null) return true;
   return displayedCloudPercent(cloud) <= cloudMax;
 }

@@ -110,6 +110,8 @@ export function DiscoverApp() {
   const mapReady = useRef(false);
   const consumedShare = useRef(false);
   const [geometry, setGeometry] = useState<AreaGeometry | null>(null);
+  const [located, setLocated] = useState<{ lat: number; lon: number } | null>(null);
+  const [weatherBusy, setWeatherBusy] = useState(false);
   const [placeLabel, setPlaceLabel] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [results, setResults] = useState<ImageryResult[]>([]);
@@ -145,7 +147,7 @@ export function DiscoverApp() {
   const [measurePoints, setMeasurePoints] = useState<LngLat[]>([]);
   const [measureCursor, setMeasureCursor] = useState<LngLat | null>(null);
   const [measureFinished, setMeasureFinished] = useState(false);
-  const [stats, setStats] = useState<Record<string, { clear: number | null }>>({});
+  const [stats, setStats] = useState<Record<string, { clear: number | null; cloud: number | null }>>({});
   const [upscalingId, setUpscalingId] = useState<string | null>(null);
   const [upscaleNote, setUpscaleNote] = useState<{ id: string; text: string } | null>(null);
   const upscaleAbort = useRef<AbortController | null>(null);
@@ -222,6 +224,7 @@ export function DiscoverApp() {
         const result = queue.shift();
         if (!result) return;
         let clear: number | null = null;
+        let cloud: number | null = null;
         try {
           const response = await fetch("/api/imagery/aoi", {
             method: "POST",
@@ -230,17 +233,19 @@ export function DiscoverApp() {
             body: JSON.stringify({ source: result.sourceId, item: result.itemId, geometry }),
           });
           if (response.ok) {
-            const body = (await response.json()) as { clear?: number | null };
+            const body = (await response.json()) as { clear?: number | null; cloud?: number | null };
             clear = typeof body.clear === "number" ? body.clear : null;
+            cloud = typeof body.cloud === "number" ? body.cloud : null;
           }
         } catch {
           clear = null;
+          cloud = null;
         }
         if (cancelled) return;
-        setStats((current) => ({ ...current, [`${result.id}|${key}`]: { clear } }));
+        setStats((current) => ({ ...current, [`${result.id}|${key}`]: { clear, cloud } }));
       }
     };
-    void Promise.all([worker(), worker()]);
+    void Promise.all([worker(), worker(), worker(), worker()]);
     return () => {
       cancelled = true;
       controller.abort();
@@ -504,6 +509,7 @@ export function DiscoverApp() {
       if (caught instanceof AreaError && uploadRejectionClearsOutline(message)) {
         setAoiHeld(false);
         setGeometry(null);
+        setLocated(null);
         mapRef.current?.hideLocation();
         setAoiShown(nextAoiShown("clear"));
         replaceAddress(null);
@@ -515,6 +521,7 @@ export function DiscoverApp() {
   function locate() {
     requestDeviceLocation(
       (point) => {
+        setLocated({ lat: point.lat, lon: point.lng });
         mapRef.current?.showLocation(point.lng, point.lat);
         mapRef.current?.fly(point.lng, point.lat, 15);
       },
@@ -526,6 +533,7 @@ export function DiscoverApp() {
     setAoiHeld(false);
     rememberSearchKind("area", null);
     setGeometry(null);
+    setLocated(null);
     mapRef.current?.hideLocation();
     setPlaceLabel(null);
     setNotice(null);
@@ -673,6 +681,37 @@ export function DiscoverApp() {
         upscaleAbort.current = null;
         setUpscalingId(null);
       }
+    }
+  }
+
+  async function downloadWeather(point: { lat: number; lon: number }) {
+    if (weatherBusy) return;
+    setWeatherBusy(true);
+    try {
+      const response = await fetch(`/api/weather?lat=${encodeURIComponent(String(point.lat))}&lon=${encodeURIComponent(String(point.lon))}`);
+      if (!response.ok) {
+        let message = "That download is not available.";
+        try {
+          const body = (await response.json()) as { error?: string };
+          if (body.error) message = body.error;
+        } catch {
+          message = "That download is not available.";
+        }
+        toast.error(t(message));
+        return;
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const match = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "");
+      link.href = url;
+      link.download = match?.[1] || "nadir_weather.wea";
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error(t("That download is not available."));
+    } finally {
+      setWeatherBusy(false);
     }
   }
 
@@ -929,16 +968,20 @@ export function DiscoverApp() {
   };
   const aoiKey = geometry ? aoiCacheKey(geometry) : null;
   const clearById: Record<string, number | null> = {};
+  const cloudById: Record<string, number | null> = {};
   if (aoiKey) {
     for (const [id, value] of Object.entries(stats)) {
       const split = id.lastIndexOf("|");
       if (split <= 0 || id.slice(split + 1) !== aoiKey) continue;
-      clearById[id.slice(0, split)] = value.clear;
+      const sceneId = id.slice(0, split);
+      clearById[sceneId] = value.clear;
+      cloudById[sceneId] = value.cloud;
     }
   }
   const selectedCandidate = findSelected(results, portalView, selectedId);
   const selectedClear = selectedCandidate ? (geometry ? clearById[selectedCandidate.id] : null) : null;
-  const selected = selectedCandidate && withinCloudLimit(selectedCandidate, cloud, selectedClear) ? selectedCandidate : null;
+  const selectedCloud = selectedCandidate ? (geometry ? cloudById[selectedCandidate.id] : null) : null;
+  const selected = selectedCandidate && withinCloudLimit(selectedCandidate, cloud, selectedClear, selectedCloud) ? selectedCandidate : null;
   const accountLink = selected ? sceneAccountLink(selected) : null;
   const stretchBox = geometry ? geometryBBox(geometry) : view.bounds;
   const ndviPreview =
@@ -955,12 +998,13 @@ export function DiscoverApp() {
   const preview = ndviPreview ?? (!previewHidden && selected && !previewFailed ? scenePreview(selected, stretchBox) : null);
   const measureKept = measureFinished && measurePoints.length > 0;
   const drawnExport = geometry && placeLabel === "Drawn area" ? areaExport(geometry) : null;
+  const weatherAt = geometry ? { lat: centroid(geometry)[1], lon: centroid(geometry)[0] } : located;
   const measureExport = measureFinished ? measurementFeature(measureMode, measurePoints) : null;
   const measureData = measureOpen || measureKept ? measureFeatures(measureMode, measurePoints, measureCursor, measureFinished) : null;
   const measureText = measureOpen || measureKept ? measureLabel(measureMode, measurePoints, measureCursor, measureFinished, distanceUnit, areaUnit) : null;
   const measureAt = measureOpen || measureKept ? measureAnchor(measureMode, measurePoints, measureCursor, measureFinished) : null;
   const footprints: MapFootprint[] = results
-    .filter((result) => result.footprint && withinCloudLimit(result, cloud, geometry ? clearById[result.id] : null))
+    .filter((result) => result.footprint && withinCloudLimit(result, cloud, geometry ? clearById[result.id] : null, geometry ? cloudById[result.id] : null))
     .map((result) => ({
       id: result.id,
       sourceId: result.sourceId,
@@ -1091,6 +1135,17 @@ export function DiscoverApp() {
               </button>
             </div>
           ) : null}
+          {weatherAt ? (
+            <button
+              type="button"
+              className="glass pointer-events-auto inline-flex h-11 items-center rounded-full px-4 text-sm font-medium leading-none disabled:opacity-60"
+              disabled={weatherBusy}
+              aria-busy={weatherBusy}
+              onClick={() => void downloadWeather(weatherAt)}
+            >
+              {weatherBusy ? t("Preparing file…") : t("Download weather")}
+            </button>
+          ) : null}
           {drawnExport ? <FormatLinks feature={drawnExport} /> : null}
           {notice ? <p className="glass pointer-events-auto rounded-2xl px-3 py-2 text-xs leading-5">{t(notice)}</p> : null}
           {status === "idle" && !panelOpen ? (
@@ -1207,6 +1262,7 @@ export function DiscoverApp() {
               onOpenSources={() => setSourcesOpen(true)}
               areaSaved={areaSaved}
               clearById={clearById}
+              cloudById={cloudById}
               upscalingId={upscalingId}
               upscaleNote={upscaleNote}
               onUpscale={startUpscale}

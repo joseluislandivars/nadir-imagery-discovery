@@ -65,6 +65,7 @@ export function ResultsPanel({
   onOpenSources,
   areaSaved,
   clearById,
+  cloudById,
   upscalingId,
   upscaleNote,
   onUpscale,
@@ -108,6 +109,7 @@ export function ResultsPanel({
   onOpenSources: () => void;
   areaSaved: boolean;
   clearById: Record<string, number | null | undefined>;
+  cloudById: Record<string, number | null | undefined>;
   upscalingId: string | null;
   upscaleNote: { id: string; text: string } | null;
   onUpscale: (result: ImageryResult) => void;
@@ -121,11 +123,16 @@ export function ResultsPanel({
     handoffs.find((result) => result.id === selectedId) ??
     null;
   const reading = (id: string): number | null | undefined => (geometry ? (id in clearById ? clearById[id] : undefined) : null);
+  const cloudReading = (id: string): number | null | undefined => (geometry ? (id in cloudById ? cloudById[id] : undefined) : null);
   const readings: Record<string, number | null | undefined> = {};
-  for (const result of results) readings[result.id] = reading(result.id);
-  const shown = selectedCandidate && withinCloudLimit(selectedCandidate, cloud, selectedCandidate ? readings[selectedCandidate.id] : null) ? selectedCandidate : null;
+  const clouds: Record<string, number | null | undefined> = {};
+  for (const result of results) {
+    readings[result.id] = reading(result.id);
+    clouds[result.id] = cloudReading(result.id);
+  }
+  const shown = selectedCandidate && withinCloudLimit(selectedCandidate, cloud, selectedCandidate ? readings[selectedCandidate.id] : null, selectedCandidate ? clouds[selectedCandidate.id] : null) ? selectedCandidate : null;
   const selected = detailOpen ? shown : null;
-  const scenes = visibleScenes(results, access, sourceFocus, sort, cloud, readings);
+  const scenes = visibleScenes(results, access, sourceFocus, sort, cloud, readings, clouds);
   const cloudOff = CLOUD_FREE_SOURCES.has(sourceFocus ?? "");
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [downloading, setDownloading] = useState(false);
@@ -150,7 +157,7 @@ export function ResultsPanel({
   const quoteCards = showHandoffs && access !== "free" ? handoffs.filter((result) => result.priceKind === "quote") : [];
 
   return (
-    <aside className="results-sheet glass pointer-events-auto flex flex-col overflow-hidden rounded-3xl">
+    <aside className="results-sheet glass pointer-events-auto flex min-w-0 flex-col overflow-x-hidden overflow-y-hidden rounded-3xl">
       <header className="flex items-center gap-2 px-3 pt-3 pb-2">
         {mode === "results" && selected ? (
           <button type="button" className="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-black/5" onClick={() => onSelect(null)} aria-label={t("Back to results")}>
@@ -173,7 +180,7 @@ export function ResultsPanel({
           <X className="h-4 w-4" />
         </button>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         {mode === "favorites" ? (
           <FavoritesList favorites={favorites} onRestore={onRestoreFavorite} onRemove={onRemoveFavorite} />
         ) : selected ? (
@@ -181,6 +188,7 @@ export function ResultsPanel({
             result={selected}
             saved={favorites.some((favorite) => favorite.result?.id === selected.id)}
             clear={clearById[selected.id]}
+            aoiCloud={cloudById[selected.id]}
             areaHref={areaHrefFor(selected, geometry)}
             geometry={geometry}
             upscaling={upscalingId === selected.id}
@@ -357,6 +365,7 @@ export function ResultsPanel({
                       current={result.id === selectedId}
                       checked={checked.has(result.id)}
                       cloud={readings[result.id]}
+                      aoiCloud={clouds[result.id]}
                       onSelect={() => onSelect(result.id)}
                       onInspect={() => onInspect(result.id)}
                       onToggle={() =>
@@ -458,6 +467,7 @@ function SceneRow({
   current = false,
   checked = false,
   cloud,
+  aoiCloud,
   selectable = true,
 }: {
   result: ImageryResult;
@@ -467,13 +477,14 @@ function SceneRow({
   current?: boolean;
   checked?: boolean;
   cloud?: number | null;
+  aoiCloud?: number | null;
   selectable?: boolean;
 }) {
   const t = useT();
   const locale = useLocale();
-  const className = cn("flex w-full items-center gap-1 rounded-2xl px-1 py-2 text-left hover:bg-black/5", current && "bg-black/[0.06] ring-1 ring-inset ring-black/15");
+  const className = cn("flex w-full min-w-0 items-center gap-1 overflow-hidden rounded-2xl px-1 py-2 text-left hover:bg-black/5", current && "bg-black/[0.06] ring-1 ring-inset ring-black/15");
   const quoteHref = result.priceKind === "quote" ? result.externalUrl : null;
-  const body = <SceneRowBody result={result} cloud={cloud} />;
+  const body = <SceneRowBody result={result} cloud={cloud} aoiCloud={aoiCloud} />;
   return (
     <div className={className}>
       {selectable ? (
@@ -481,7 +492,7 @@ function SceneRow({
           type="button"
           role="checkbox"
           aria-checked={checked}
-          aria-label={shownSceneLine(result, locale, cloud)}
+          aria-label={shownSceneLine(result, locale, cloud, aoiCloud)}
           className="grid h-11 w-11 shrink-0 place-items-center"
           onClick={onToggle}
         >
@@ -504,12 +515,12 @@ function SceneRow({
   );
 }
 
-function SceneRowBody({ result, cloud }: { result: ImageryResult; cloud?: number | null }) {
+function SceneRowBody({ result, cloud, aoiCloud }: { result: ImageryResult; cloud?: number | null; aoiCloud?: number | null }) {
   const t = useT();
   const locale = useLocale();
   return (
     <>
-      <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#1c1c1e] text-[10px] text-white/70">
+      <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#1c1c1e] px-1 text-center text-[10px] text-white/70">
         {result.cardImage ? (
           // Provider thumbnails are remote and often short-lived. next/image would require a host allowlist.
           // eslint-disable-next-line @next/next/no-img-element
@@ -519,13 +530,13 @@ function SceneRowBody({ result, cloud }: { result: ImageryResult; cloud?: number
         )}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full" style={{ background: catalogColor(result.sourceId) }} />
-          <span className="truncate text-sm font-medium">{result.catalogLink ? (CATALOG_BY_ID[result.sourceId]?.label ?? result.sourceName) : result.sourceName}</span>
-          <span className="ml-auto shrink-0 text-xs text-muted">{t(result.priceLabel)}</span>
+        <span className="flex min-w-0 items-center gap-2 overflow-hidden">
+          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: catalogColor(result.sourceId) }} />
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{result.catalogLink ? (CATALOG_BY_ID[result.sourceId]?.label ?? result.sourceName) : result.sourceName}</span>
+          <span className="shrink-0 text-xs text-muted">{t(result.priceLabel)}</span>
         </span>
-        <span className="mt-0.5 block truncate text-[13px] text-muted">
-          {shownSceneLine(result, locale, cloud)}
+        <span className="mt-0.5 block min-w-0 truncate text-[13px] text-muted">
+          {shownSceneLine(result, locale, cloud, aoiCloud)}
         </span>
       </span>
     </>
@@ -542,6 +553,7 @@ function Detail({
   result,
   saved,
   clear,
+  aoiCloud,
   areaHref,
   geometry,
   upscaling,
@@ -552,6 +564,7 @@ function Detail({
   result: ImageryResult;
   saved: boolean;
   clear: number | null | undefined;
+  aoiCloud: number | null | undefined;
   areaHref: string | null;
   geometry: AreaGeometry | null;
   upscaling: boolean;
@@ -569,7 +582,7 @@ function Detail({
   const rows: [string, string][] = [
     ["Date", shownAcquired(result.acquiredAt, result.acquiredLabel, locale)],
     ["Resolution", t(result.resolutionLabel)],
-    ["Cloud", t(shownCloudLabel(result, clear))],
+    ["Cloud", t(shownCloudLabel(result, clear, aoiCloud))],
     ...(clear != null ? [["AOI clear %", `${Math.round(clear)}%`] as [string, string]] : []),
     ["License", t(result.licenseName ?? "Not provided")],
     ["Area", footprint ?? t("Not provided")],
@@ -583,9 +596,9 @@ function Detail({
       ) : null}
       <dl className="mt-3">
         {rows.map(([label, value]) => (
-          <div key={label} className="grid grid-cols-[9.75rem_1fr] gap-2 border-t border-black/6 py-2 text-[13px]">
-            <dt className="text-muted">{t(label)}</dt>
-            <dd>{value}</dd>
+          <div key={label} className="grid min-w-0 grid-cols-[minmax(0,9.75rem)_minmax(0,1fr)] gap-2 border-t border-black/6 py-2 text-[13px]">
+            <dt className="min-w-0 text-muted">{t(label)}</dt>
+            <dd className="min-w-0 break-words">{value}</dd>
           </div>
         ))}
       </dl>
@@ -695,10 +708,10 @@ function FavoritesList({
   return (
     <ul className="grid gap-2">
       {favorites.map((favorite) => (
-        <li key={favorite.id} className="rounded-2xl bg-black/[0.04] px-3 py-2">
-          <button type="button" className="w-full text-left" onClick={() => onRestore(favorite)}>
-            <span className="block text-sm font-medium">{shownFavorite(favorite, locale)}</span>
-            <span className="block text-xs text-muted">{t(favorite.subtitle)}</span>
+        <li key={favorite.id} className="min-w-0 overflow-hidden rounded-2xl bg-black/[0.04] px-3 py-2">
+          <button type="button" className="w-full min-w-0 text-left" onClick={() => onRestore(favorite)}>
+            <span className="block min-w-0 truncate text-sm font-medium">{shownFavorite(favorite, locale)}</span>
+            <span className="block min-w-0 truncate text-xs text-muted">{t(favorite.subtitle)}</span>
           </button>
           <button type="button" className="mt-1 text-xs text-[#9f2d20]" onClick={() => onRemove(favorite.id)}>{t("Remove")}</button>
         </li>
