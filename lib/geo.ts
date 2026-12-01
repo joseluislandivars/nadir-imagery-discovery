@@ -156,9 +156,6 @@ function assertUsable(geometry: AreaGeometry) {
     throw new AreaError("This area spans too much of the globe. Split it or draw a smaller one.");
   }
   const km2 = areaKm2(geometry);
-  if (km2 < 0.01) {
-    throw new AreaError("This area is too small to search. Draw a larger rectangle.");
-  }
   if (km2 > MAX_AREA_KM2) {
     throw new AreaError(
       "This area is too large to search. Zoom in or draw a box up to about 200 by 200 km.",
@@ -313,8 +310,31 @@ export function coveragePercent(search: AreaGeometry, footprint: AreaGeometry | 
       if (geometryContainsPoint(footprint, lng, lat)) covered += 1;
     }
   }
-  if (inside === 0) return 0;
+  if (inside === 0) return coverageOfParts(search, footprint);
   return (covered / inside) * 100;
+}
+
+function coverageOfParts(search: AreaGeometry, footprint: AreaGeometry): number {
+  const polygons = search.type === "Polygon" ? [search.coordinates] : search.coordinates;
+  let total = 0;
+  let hit = 0;
+  for (const polygon of polygons) {
+    const ring = polygon[0];
+    if (!ring || ring.length < 4) continue;
+    let lng = 0;
+    let lat = 0;
+    const count = ring.length - 1;
+    for (let index = 0; index < count; index += 1) {
+      const position = ring[index];
+      if (!position) continue;
+      lng += position[0];
+      lat += position[1];
+    }
+    if (count <= 0) continue;
+    total += 1;
+    if (geometryContainsPoint(footprint, lng / count, lat / count)) hit += 1;
+  }
+  return total === 0 ? 0 : (hit / total) * 100;
 }
 
 function polygonContainsPoint(polygon: Position[][], lng: number, lat: number): boolean {

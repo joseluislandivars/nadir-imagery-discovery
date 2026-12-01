@@ -149,45 +149,141 @@ export const MapCanvas = forwardRef<MapHandle, {
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !readyRef.current) return;
-    if (!drawMode) {
-      map.dragPan.enable();
-      map.boxZoom.enable();
-      map.getCanvas().style.cursor = "";
-      return;
+    if (!map) return;
+    let disposed = false;
+    let cleanup = () => {};
+    const arm = () => {
+      cleanup();
+      if (!disposed) cleanup = attachDraw(map);
+    };
+    if (readyRef.current || map.loaded()) {
+      readyRef.current = true;
+      arm();
+    } else {
+      map.once("load", arm);
     }
-    map.dragPan.disable();
-    map.boxZoom.disable();
-    map.getCanvas().style.cursor = "crosshair";
-    let start: maplibregl.LngLat | null = null;
-    const down = (event: maplibregl.MapMouseEvent) => {
-      start = event.lngLat;
-    };
-    const move = (event: maplibregl.MapMouseEvent) => {
-      if (!start) return;
-      setGeoJSON(map, "draft", rectangleBetween([start.lng, start.lat], [event.lngLat.lng, event.lngLat.lat]));
-    };
-    const up = (event: maplibregl.MapMouseEvent) => {
-      if (!start) return;
-      const geometry = rectangleBetween([start.lng, start.lat], [event.lngLat.lng, event.lngLat.lat]);
-      start = null;
-      setGeoJSON(map, "draft", null);
-      const [west, south, east, north] = geometryBBox(geometry);
-      if (Math.abs(east - west) < 0.002 && Math.abs(north - south) < 0.002) return;
-      onDrawRef.current(geometry);
-    };
-    map.on("mousedown", down);
-    map.on("mousemove", move);
-    map.on("mouseup", up);
     return () => {
-      map.off("mousedown", down);
-      map.off("mousemove", move);
-      map.off("mouseup", up);
-      map.dragPan.enable();
-      map.boxZoom.enable();
-      map.getCanvas().style.cursor = "";
-      setGeoJSON(map, "draft", null);
+      disposed = true;
+      map.off("load", arm);
+      cleanup();
     };
+
+    function attachDraw(target: maplibregl.Map): () => void {
+      if (!drawMode) {
+        target.dragPan.enable();
+        target.boxZoom.enable();
+        target.doubleClickZoom.enable();
+        target.getCanvas().style.cursor = "";
+        setGeoJSON(target, "draft", null);
+        return () => {};
+      }
+      target.dragPan.disable();
+      target.boxZoom.disable();
+      target.doubleClickZoom.disable();
+      target.getCanvas().style.cursor = "crosshair";
+      let drag: { origin: maplibregl.LngLat; point: maplibregl.Point; moved: boolean } | null = null;
+      let points: [number, number][] = [];
+      let finished = false;
+
+      const draftLine = (cursor?: [number, number]) => {
+        const coordinates = cursor ? [...points, cursor] : points.slice();
+        if (coordinates.length < 2) {
+          setGeoJSON(target, "draft", null);
+          return;
+        }
+        setGeoJSON(target, "draft", {
+          type: "Feature",
+          properties: {},
+          geometry: { type: "LineString", coordinates },
+        });
+      };
+
+      const closePolygon = () => {
+        const first = points[0];
+        if (points.length < 3 || !first) return;
+        const ring = [...points, first];
+        points = [];
+        setGeoJSON(target, "draft", null);
+        onDrawRef.current({ type: "Polygon", coordinates: [ring] });
+      };
+
+      const down = (event: maplibregl.MapMouseEvent) => {
+        if (event.originalEvent.button !== 0) return;
+        drag = { origin: event.lngLat, point: event.point, moved: false };
+        finished = false;
+      };
+
+      const move = (event: maplibregl.MapMouseEvent) => {
+        if (drag) {
+          const dx = event.point.x - drag.point.x;
+          const dy = event.point.y - drag.point.y;
+          if (Math.hypot(dx, dy) > 5) drag.moved = true;
+          if (drag.moved) {
+            setGeoJSON(target, "draft", rectangleBetween([drag.origin.lng, drag.origin.lat], [event.lngLat.lng, event.lngLat.lat]));
+          }
+          return;
+        }
+        if (points.length > 0) draftLine([event.lngLat.lng, event.lngLat.lat]);
+      };
+
+      const finish = (lngLat: maplibregl.LngLat, point: { x: number; y: number }) => {
+        if (!drag || finished) return;
+        finished = true;
+        const moved = drag.moved;
+        const origin = drag.origin;
+        drag = null;
+        if (moved) {
+          const geometry = rectangleBetween([origin.lng, origin.lat], [lngLat.lng, lngLat.lat]);
+          points = [];
+          setGeoJSON(target, "draft", null);
+          const [west, south, east, north] = geometryBBox(geometry);
+          if (east === west || north === south) return;
+          onDrawRef.current(geometry);
+          return;
+        }
+        if (points.length >= 3 && points[0]) {
+          const first = target.project(points[0]);
+          if (Math.hypot(first.x - point.x, first.y - point.y) < 22) {
+            closePolygon();
+            return;
+          }
+        }
+        points.push([lngLat.lng, lngLat.lat]);
+        draftLine();
+      };
+
+      const up = (event: maplibregl.MapMouseEvent) => finish(event.lngLat, event.point);
+
+      const windowUp = (event: MouseEvent) => {
+        if (!drag?.moved) return;
+        const rect = target.getCanvas().getBoundingClientRect();
+        const point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+        finish(target.unproject([point.x, point.y]), point);
+      };
+
+      const doubleClick = (event: maplibregl.MapMouseEvent) => {
+        event.preventDefault();
+        if (points.length >= 3) closePolygon();
+      };
+
+      target.on("mousedown", down);
+      target.on("mousemove", move);
+      target.on("mouseup", up);
+      target.on("dblclick", doubleClick);
+      window.addEventListener("mouseup", windowUp);
+      return () => {
+        target.off("mousedown", down);
+        target.off("mousemove", move);
+        target.off("mouseup", up);
+        target.off("dblclick", doubleClick);
+        window.removeEventListener("mouseup", windowUp);
+        target.dragPan.enable();
+        target.boxZoom.enable();
+        target.doubleClickZoom.enable();
+        target.getCanvas().style.cursor = "";
+        setGeoJSON(target, "draft", null);
+      };
+    }
   }, [drawMode]);
 
   useEffect(() => {

@@ -2,7 +2,8 @@ import "server-only";
 
 import maxarIndex from "@/data/maxar-events.json";
 import { LIMITATIONS, SEARCHABLE_IDS } from "@/lib/catalog";
-import { AreaError, geometriesIntersect, geometryBBox, geometryContainsPoint } from "@/lib/geo";
+import { canonicalDownloadUrl } from "@/lib/download";
+import { AreaError, areaKm2, geometriesIntersect, geometryBBox, geometryContainsPoint } from "@/lib/geo";
 import { eventToResult, eventsOverlapping, type MaxarEvent } from "@/lib/maxar";
 import { oamToResult, type OamRecord } from "@/lib/oam";
 import { sentinel1Resolution, stacItemToResult, type StacFeature, type StacSourceProfile } from "@/lib/stac";
@@ -203,7 +204,20 @@ export async function tileUpstream(
   throw new AreaError("This catalog has no map tiles.");
 }
 
-export async function downloadUpstream(
+export async function resolveDownloadTarget(
+  source: string,
+  item: string,
+  asset: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  if (source === "aerial") {
+    if (asset !== "original" || !isSafeItemId(item)) throw new AreaError("That download is not available.");
+    return resolveOamFile(item, signal);
+  }
+  return downloadUpstream(source, item, asset, signal);
+}
+
+async function downloadUpstream(
   source: string,
   item: string,
   asset: string,
@@ -221,6 +235,18 @@ export async function downloadUpstream(
   }
   if (!file.href.startsWith("https://")) throw new AreaError("That file has no HTTPS link.");
   return signPlanetaryComputer(file.href, signal);
+}
+
+async function resolveOamFile(item: string, signal?: AbortSignal): Promise<string> {
+  const payload = await fetchJson<OamRecord | { results?: OamRecord[] }>(
+    `https://api.openaerialmap.org/meta/${encodeURIComponent(item)}`,
+    { signal, timeoutMs: 15_000 },
+  );
+  const wrapped = payload as { results?: OamRecord[]; uuid?: string };
+  const record = Array.isArray(wrapped.results) ? wrapped.results[0] : wrapped;
+  const href = canonicalDownloadUrl(record?.uuid);
+  if (!href) throw new AreaError("That file is not on a download host Nadir can use.");
+  return href;
 }
 
 async function searchSource(
@@ -369,7 +395,9 @@ function footprintMatches(result: ImageryResult, request: SearchRequest): boolea
   if (request.match === "point" && request.point) {
     return result.footprint != null && geometryContainsPoint(result.footprint, request.point[0], request.point[1]);
   }
-  if (request.match === "polygon") {
+  const km2 = areaKm2(request.geometry);
+  const tiny = km2 > 0 && km2 < 0.01;
+  if (request.match === "polygon" || (request.match !== "point" && tiny)) {
     return result.footprint != null && geometriesIntersect(request.geometry, result.footprint);
   }
   return true;

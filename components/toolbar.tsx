@@ -100,8 +100,9 @@ function Tool({
 }
 
 function BasemapButton({ basemap, onBasemap }: { basemap: BasemapId; onBasemap: (id: BasemapId) => void }) {
+  const [open, setOpen] = useState(false);
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <Tooltip label="Map style">
         <PopoverTrigger asChild>
           <button type="button" aria-label="Map style" className="grid h-10 w-10 place-items-center hover:bg-black/5">
@@ -109,13 +110,24 @@ function BasemapButton({ basemap, onBasemap }: { basemap: BasemapId; onBasemap: 
           </button>
         </PopoverTrigger>
       </Tooltip>
-      <PopoverContent align="start" className="w-40">
-        <div className="grid">
+      <PopoverContent
+        align="start"
+        className="w-40"
+        onEscapeKeyDown={() => setOpen(false)}
+        onPointerDownOutside={() => setOpen(false)}
+        onInteractOutside={() => setOpen(false)}
+      >
+        <div className="grid" role="menu">
           {BASEMAP_LABELS.map((item) => (
             <button
               key={item.id}
               type="button"
-              onClick={() => onBasemap(item.id)}
+              role="menuitemradio"
+              aria-checked={basemap === item.id}
+              onClick={() => {
+                onBasemap(item.id);
+                setOpen(false);
+              }}
               className={cn("rounded-lg px-2 py-1.5 text-left text-sm", basemap === item.id && "bg-black/5 font-medium")}
             >
               {item.label}

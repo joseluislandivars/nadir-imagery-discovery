@@ -3,7 +3,7 @@
 import { ChevronLeft, ExternalLink, Star, X } from "lucide-react";
 import { CATALOGS, CATALOG_BY_ID, catalogColor } from "@/lib/catalog";
 import { cn } from "@/lib/cn";
-import { formatAreaKm2, formatBytes } from "@/lib/format";
+import { formatAreaKm2 } from "@/lib/format";
 import { areaKm2 } from "@/lib/geo";
 import { buildCommercialCards } from "@/lib/commercial";
 import { sceneAccountLink } from "@/lib/portals";
@@ -318,7 +318,7 @@ function SceneRowBody({ result }: { result: ImageryResult }) {
 }
 
 function Detail({ result, saved, onSave }: { result: ImageryResult; saved: boolean; onSave: () => void }) {
-  const full = result.assets.filter((asset) => asset.role === "full");
+  const download = result.assets.find((asset) => asset.role === "full" && (asset.downloadPath || asset.href));
   const account = sceneAccountLink(result);
   const footprint = result.footprint ? formatAreaKm2(areaKm2(result.footprint)) : null;
   const rows: [string, string][] = [
@@ -361,7 +361,7 @@ function Detail({ result, saved, onSave }: { result: ImageryResult; saved: boole
         <p key={warning} className="mt-2 rounded-xl bg-[#fff8eb] px-3 py-2 text-xs text-[#8a5a00]">{warning}</p>
       ))}
       <div className="mt-3 grid gap-2">
-        {full[0] ? <AssetLinkButton asset={full[0]} primary /> : null}
+        {download ? <AssetLinkButton asset={download} /> : null}
         {result.catalogLink && result.externalUrl ? (
           <a className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-medium" href={result.externalUrl} target="_blank" rel="noreferrer">
             {result.externalLabel ?? "Open"} <ExternalLink className="h-4 w-4" />
@@ -376,28 +376,12 @@ function Detail({ result, saved, onSave }: { result: ImageryResult; saved: boole
   );
 }
 
-function AssetLinkButton({
-  asset,
-  primary = false,
-}: {
-  asset: ImageryResult["assets"][number];
-  primary?: boolean;
-}) {
-  const href = asset.href ?? asset.downloadPath;
+function AssetLinkButton({ asset }: { asset: ImageryResult["assets"][number] }) {
+  const href = asset.downloadPath ?? asset.href;
   if (!href) return null;
-  const size = formatBytes(asset.sizeBytes);
-  const label = primary ? "Download" : asset.title;
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      className={cn(
-        "flex h-10 items-center justify-center rounded-full px-3 text-sm font-medium",
-        primary ? "bg-blue text-white" : "bg-black/5 text-ink",
-      )}
-    >
-      {label}{size && !primary ? ` · ${size}` : ""}
+    <a href={href} download className="flex h-10 items-center justify-center rounded-full bg-blue px-3 text-sm font-medium text-white">
+      Download
     </a>
   );
 }

@@ -1,8 +1,9 @@
-import { formatAcquired, formatBytes, formatResolutionMeters } from "@/lib/format";
+import { canonicalDownloadUrl, downloadPath } from "@/lib/download";
+import { formatAcquired, formatResolutionMeters } from "@/lib/format";
 import { nativeTileZoom } from "@/lib/tiles";
 import { bboxPolygon } from "@/lib/geo";
 import type { BBox, ImageryResult } from "@/lib/types";
-import { isOamTileRoot, isSafeHttpsUrl } from "@/lib/urls";
+import { isOamTileRoot, isSafeHttpsUrl, isSafeItemId } from "@/lib/urls";
 
 export type OamRecord = {
   _id?: string;
@@ -27,7 +28,8 @@ export function oamToResult(record: OamRecord): ImageryResult | null {
   const acquired = record.acquisition_start ?? null;
   const resolution = resolutionOf(record.gsd);
   const thumbnail = safeUrl(record.properties?.thumbnail);
-  const download = safeUrl(record.uuid);
+  const download = canonicalDownloadUrl(record.uuid);
+  const downloadId = record._id && isSafeItemId(record._id) ? record._id : null;
   const tiles = tileTemplate(record.properties?.tms);
   const itemId = stableId(record._id || record.uuid || record.title || bbox.join(","));
   const license = record.properties?.license?.trim() || null;
@@ -70,18 +72,16 @@ export function oamToResult(record: OamRecord): ImageryResult | null {
     fullResolutionNote: download
       ? "The original file is hosted by the contributor or their storage, not by Nadir."
       : "No full-resolution file link was published.",
-    assets: download
+    assets: download && downloadId
       ? [
           {
             id: "original",
-            title: formatBytes(record.file_size ?? null)
-              ? `Original image · ${formatBytes(record.file_size ?? null)}`
-              : "Original image",
+            title: "Original image",
             role: "full",
             mediaType: null,
             sizeBytes: typeof record.file_size === "number" ? record.file_size : null,
-            href: download,
-            downloadPath: null,
+            href: null,
+            downloadPath: downloadPath("aerial", downloadId, "original"),
             hostLabel: hostLabel(download),
           },
         ]

@@ -48,12 +48,12 @@ export function copernicusBrowserUrl(target: PortalTarget, mission: "sentinel-2"
  * address keeps, so the area is still there after sign-in. Dates are not part
  * of that documented link.
  */
-export function earthExplorerUrl(target: PortalTarget): string {
+export function earthExplorerUrl(target: PortalTarget, dataset = "landsat_ot_c2_l2"): string {
   const filter = aoiFilter(target);
   if (!filter) return "https://earthexplorer.usgs.gov/";
   const params = new URLSearchParams({
     node: "EE",
-    dataset_name: "landsat_ot_c2_l2",
+    dataset_name: dataset,
     aoiFilter: filter,
   });
   return `${EARTH_EXPLORER}/${params.toString()}`;
@@ -75,10 +75,19 @@ export function sceneAccountLink(result: {
     if (!target.center) return null;
     return { href: copernicusBrowserUrl(target, result.sourceId), label: "Copernicus" };
   }
-  if (result.sourceId === "landsat") {
-    const href = earthExplorerUrl(target);
+  if (result.sourceId === "landsat" || result.sourceId === "naip") {
+    const href = earthExplorerUrl(target, result.sourceId === "naip" ? "naip" : "landsat_ot_c2_l2");
     if (!href.includes("aoiFilter")) return null;
     return { href, label: "EarthExplorer" };
+  }
+  if (result.sourceId === "aerial") {
+    const center = target.center;
+    if (!center) return null;
+    const zoom = zoomForBounds(target.bbox ?? null, 16);
+    return {
+      href: `https://map.openaerialmap.org/#/${zoom}/${center[1].toFixed(5)}/${center[0].toFixed(5)}`,
+      label: "OpenAerialMap",
+    };
   }
   return null;
 }

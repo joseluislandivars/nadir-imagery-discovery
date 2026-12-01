@@ -1,3 +1,4 @@
+import { downloadPath } from "@/lib/download";
 import { formatAcquired, formatAreaKm2, formatCloudCover, formatResolutionMeters, mediaTypeLabel } from "@/lib/format";
 import { bboxPolygon, geometryBBox } from "@/lib/geo";
 import type { AreaGeometry, AssetLink, BBox, ImageryResult, PreviewMode } from "@/lib/types";
@@ -123,12 +124,9 @@ function collectAssets(profile: StacSourceProfile, feature: StacFeature): AssetL
   const links: AssetLink[] = [];
   const thumb = assets.thumbnail;
   if (thumb) links.push(toAsset(profile, feature.id, "thumbnail", thumb, "browse"));
-  for (const name of FULL_ASSETS) {
-    const asset = assets[name];
-    if (!asset) continue;
-    if (links.length >= 7) break;
-    links.push(toAsset(profile, feature.id, name, asset, "full"));
-  }
+  const name = FULL_ASSETS.find((candidate) => assets[candidate]);
+  const full = name ? assets[name] : undefined;
+  if (name && full) links.push(toAsset(profile, feature.id, name, full, "full"));
   return links.filter((link) => link.href || link.downloadPath);
 }
 
@@ -143,6 +141,7 @@ function toAsset(
   const signed = profile.downloads === "signed" && typeof asset.href === "string" && asset.href.startsWith("https://");
   const type = mediaTypeLabel(asset.type ?? null);
   const title = ASSET_TITLES[name] ?? asset.title ?? name;
+  const downloadable = role === "full" && (publicHref != null || signed);
   return {
     id: name,
     title: type ? `${title} · ${type}` : title,
@@ -150,9 +149,7 @@ function toAsset(
     mediaType: asset.type ?? null,
     sizeBytes: typeof asset["file:size"] === "number" ? asset["file:size"] : null,
     href: publicHref,
-    downloadPath: signed
-      ? `/api/imagery/download?source=${encodeURIComponent(profile.sourceId)}&item=${encodeURIComponent(itemId)}&asset=${encodeURIComponent(name)}`
-      : null,
+    downloadPath: downloadable ? downloadPath(profile.sourceId, itemId, name) : null,
     hostLabel: profile.hostLabel,
   };
 }
