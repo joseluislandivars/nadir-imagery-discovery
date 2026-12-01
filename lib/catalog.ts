@@ -342,6 +342,14 @@ export const CATALOG_BY_ID = Object.fromEntries(CATALOGS.map((catalog) => [catal
 
 export const SEARCHABLE_IDS = CATALOGS.filter((catalog) => catalog.searchable).map((catalog) => catalog.id);
 
+export function sourceSelection(enabled: readonly string[], all: readonly string[]): "all" | "some" | "none" {
+  if (all.length === 0) return "none";
+  const count = all.filter((id) => enabled.includes(id)).length;
+  if (count === 0) return "none";
+  if (count === all.length) return "all";
+  return "some";
+}
+
 /** One line beside the source name. Sentinel-1 is the GRD resolution, about 20 m, not the 10 m pixel spacing. */
 export const SOURCE_HINTS: Record<string, string> = {
   "copernicus-dem": "30 m global elevation model.",

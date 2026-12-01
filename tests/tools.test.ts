@@ -9,7 +9,8 @@ import { mappedEventStart, type MaxarEvent } from "@/lib/maxar";
 import { formatUtm, geodesicLengthMeters, measureAfterContextMenu, measureFeatures } from "@/lib/measure";
 import { writeShare } from "@/lib/share";
 import { areaDownloadHref, parseClipBBox } from "@/lib/downloads";
-import { dBPercentileRescale, radarTileUrl, sceneFitZoom } from "@/lib/tiles";
+import { styleKeepingCamera } from "@/lib/map-style";
+import { dBPercentileRescale, radarTileUrl, sceneFitZoom, sceneSelectionFit } from "@/lib/tiles";
 import { withinCloudLimit } from "@/lib/view-results";
 import type { ImageryResult } from "@/lib/types";
 
@@ -118,6 +119,27 @@ describe("maxar and radar overlays", () => {
     expect(tiny).toBeGreaterThan(14);
     const wide = sceneFitZoom([-98, 29, -96, 31], 10, 30);
     expect(wide).toBeLessThanOrEqual(16);
+    const view: [number, number, number, number] = [-97.2, 30.4, -97, 30.6];
+    expect(sceneSelectionFit([-97.15, 30.45, -97.05, 30.55], view, 10, 30)).toBeGreaterThan(10);
+    expect(sceneSelectionFit([-98, 29, -96, 31], view, 10, 30)).toBeNull();
+    expect(sceneSelectionFit([-95, 32, -94, 33], view, 10, 30)).not.toBeNull();
+  });
+
+  it("keeps the camera when the basemap style changes", () => {
+    const style = styleKeepingCamera({
+      version: 8,
+      center: [10, 20],
+      zoom: 3,
+      bearing: 40,
+      pitch: 50,
+      roll: 5,
+      layers: [],
+    });
+    expect(style).not.toHaveProperty("center");
+    expect(style).not.toHaveProperty("zoom");
+    expect(style).not.toHaveProperty("bearing");
+    expect(style).not.toHaveProperty("pitch");
+    expect(style.layers).toEqual([]);
   });
 });
 

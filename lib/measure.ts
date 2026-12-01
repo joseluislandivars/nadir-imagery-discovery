@@ -113,8 +113,10 @@ export function measureFeatures(
 ): GeoJSON.FeatureCollection {
   const path = mode === "point" || finished || !cursor ? points.slice() : [...points, cursor];
   const features: GeoJSON.Feature[] = [];
-  if (mode === "point" && points[0]) {
+  if (mode === "point" && points.length === 1 && points[0]) {
     features.push(feature("shape", { type: "Point", coordinates: points[0] }));
+  } else if (mode === "point" && points.length > 1) {
+    features.push(feature("shape", { type: "MultiPoint", coordinates: points }));
   } else if (mode === "area" && path.length >= 3) {
     features.push(feature("shape", { type: "Polygon", coordinates: [closeRing(path)] }));
   } else if (path.length >= 2) {
@@ -144,7 +146,8 @@ export function measureLabel(
   distanceUnit: DistanceUnit,
   areaUnit: AreaUnit,
 ): string | null {
-  if (mode === "point") return points[0] ? pointReadout(points[0][0], points[0][1]) : null;
+  const last = points[points.length - 1];
+  if (mode === "point") return last ? pointReadout(last[0], last[1]) : null;
   if (mode === "area") return areaReadout(points, cursor, areaUnit, distanceUnit, finished);
   return distanceReadout(points, cursor, distanceUnit, finished);
 }

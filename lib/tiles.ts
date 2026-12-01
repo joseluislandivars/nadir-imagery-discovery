@@ -16,6 +16,19 @@ export function nativeMapZoom(resolutionMeters: number | null, latitude: number)
   return Math.max(10, Math.min(20, nativeTileZoom(resolutionMeters, latitude) - 1));
 }
 
+/** Fit a scene only when it misses the view or is smaller than the view. Otherwise keep the camera. */
+export function sceneSelectionFit(
+  scene: [number, number, number, number],
+  view: [number, number, number, number],
+  resolutionMeters: number | null,
+  latitude: number,
+): number | null {
+  const intersects = scene[0] < view[2] && scene[2] > view[0] && scene[1] < view[3] && scene[3] > view[1];
+  const smaller = Math.abs(scene[2] - scene[0]) < Math.abs(view[2] - view[0]) && Math.abs(scene[3] - scene[1]) < Math.abs(view[3] - view[1]);
+  if (!intersects || smaller) return sceneFitZoom(scene, resolutionMeters, latitude);
+  return null;
+}
+
 /** Zoom that fits a scene in the view. A small footprint wins over the search zoom. */
 export function sceneFitZoom(
   bbox: [number, number, number, number],

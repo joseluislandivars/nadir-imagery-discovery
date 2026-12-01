@@ -24,11 +24,11 @@ import { parseAreaFile } from "@/lib/files";
 import { areaChipLabel, defaultDateRange, formatAreaKm2, formatPointLabel } from "@/lib/format";
 import { AreaError, areaKm2, bboxPolygon, boxAround, centroid, geometryBBox, MAX_AREA_KM2, pointSearchGeometry, validateAndCleanGeometry } from "@/lib/geo";
 import { requestDeviceLocation } from "@/lib/locate";
-import { geodesicLengthMeters, measureAfterContextMenu, measureAnchor, measureFeatures, measureLabel, type AreaUnit, type DistanceUnit, type LngLat, type MeasureMode } from "@/lib/measure";
+import { measureAfterContextMenu, measureAnchor, measureFeatures, measureLabel, type AreaUnit, type DistanceUnit, type LngLat, type MeasureMode } from "@/lib/measure";
 import { CLIP_SOURCES, areaDownloadHref } from "@/lib/downloads";
-import { geometryFile, type ExportFeature } from "@/lib/geometry-export";
-import { upscaleRequestOpen } from "@/lib/upscale";
-import { fullFileHref, sceneFitZoom } from "@/lib/tiles";
+import { areaAttributes, geometryFile, measurementFeature, type ExportFeature } from "@/lib/geometry-export";
+import { aoiExceedsUpscale, upscaleRequestOpen } from "@/lib/upscale";
+import { fullFileHref, sceneSelectionFit } from "@/lib/tiles";
 import { readShare, writeShare } from "@/lib/share";
 import { withinCloudLimit } from "@/lib/view-results";
 import type {
@@ -134,6 +134,7 @@ export function DiscoverApp() {
   const [measureFinished, setMeasureFinished] = useState(false);
   const [stats, setStats] = useState<Record<string, { clear: number | null }>>({});
   const [upscalingId, setUpscalingId] = useState<string | null>(null);
+  const [upscaleNote, setUpscaleNote] = useState<{ id: string; text: string } | null>(null);
   const upscaleAbort = useRef<AbortController | null>(null);
   const measureLive = useRef({ open: false, mode: "distance" as MeasureMode, points: [] as LngLat[], finished: false });
   const [searchReset, setSearchReset] = useState(0);
@@ -281,7 +282,7 @@ export function DiscoverApp() {
     filtersRef.current = { ...filtersRef.current, ...patch };
     if (patch.dates) setDates(patch.dates);
     if (patch.cloud != null) setCloud(patch.cloud);
-    if (patch.sources) setEnabledSources(patch.sources);
+    if (patch.sources != null) setEnabledSources(patch.sources);
   }
 
   function consumeShare() {
@@ -294,6 +295,18 @@ export function DiscoverApp() {
     }
     consumedShare.current = true;
     const camera = { lng: share.lng, lat: share.lat, zoom: share.zoom };
+    if (share.point && share.geometry) {
+      const [lng, lat] = share.point;
+      setAoiHeld(true);
+      rememberSearchKind(share.match === "polygon" ? "polygon" : "point", share.point);
+      const label = formatPointLabel(lat, lng);
+      setPlaceLabel(label);
+      setGeometry(share.geometry);
+      mapRef.current.showLocation(lng, lat, label);
+      mapRef.current.fly(camera.lng, camera.lat, camera.zoom);
+      void runSearch(share.geometry, share.item, false, camera);
+      return;
+    }
     if (share.point || !share.geometry) {
       const lng = share.point?.[0] ?? share.lng;
       const lat = share.point?.[1] ?? share.lat;
@@ -504,14 +517,21 @@ export function DiscoverApp() {
     upscaleAbort.current?.abort();
     upscaleAbort.current = null;
     setUpscalingId(null);
+    setUpscaleNote(null);
+    clearMeasure();
     replaceAddress(null);
   }
 
   async function startUpscale(result: ImageryResult) {
+    if (aoiExceedsUpscale(geometryRef.current ? geometryBBox(geometryRef.current) : null, result.resolutionMeters)) {
+      setUpscaleNote({ id: result.id, text: "Area too large for 4×. Draw a smaller area." });
+      return;
+    }
     upscaleAbort.current?.abort();
     const controller = new AbortController();
     upscaleAbort.current = controller;
     setUpscalingId(result.id);
+    setUpscaleNote({ id: result.id, text: "Creating 4× file…" });
     try {
       const response = await fetch("/api/imagery/upscale", {
         method: "POST",
@@ -519,9 +539,18 @@ export function DiscoverApp() {
         signal: controller.signal,
         body: JSON.stringify({ source: result.sourceId, item: result.itemId, geometry: geometryRef.current }),
       });
-      if (!response.ok || !upscaleRequestOpen(upscaleAbort.current?.signal ?? null, controller.signal)) return;
+      if (response.status === 413) {
+        setUpscaleNote({ id: result.id, text: "Area too large for 4×. Draw a smaller area." });
+        return;
+      }
+      if (!response.ok) {
+        setUpscaleNote({ id: result.id, text: "Couldn't create the 4× file." });
+        return;
+      }
+      if (!upscaleRequestOpen(upscaleAbort.current?.signal ?? null, controller.signal)) return;
       const blob = await response.blob();
       if (!upscaleRequestOpen(upscaleAbort.current?.signal ?? null, controller.signal)) return;
+      setUpscaleNote(null);
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       const match = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "");
@@ -529,8 +558,9 @@ export function DiscoverApp() {
       link.download = match?.[1] || "scene-x4.tif";
       link.click();
       URL.revokeObjectURL(url);
-    } catch {
-      // A cancelled or failed upscale leaves the button ready again.
+    } catch (caught) {
+      if (caught instanceof DOMException && caught.name === "AbortError") return;
+      setUpscaleNote({ id: result.id, text: "Couldn't create the 4× file." });
     } finally {
       if (upscaleAbort.current === controller) {
         upscaleAbort.current = null;
@@ -598,6 +628,10 @@ export function DiscoverApp() {
       ? filtersRef.current.sources.filter((source) => source !== id)
       : [...filtersRef.current.sources, id];
     rerun({ sources });
+  }
+
+  function setAllSources(enabled: boolean) {
+    rerun({ sources: enabled ? [...SEARCHABLE_IDS] : [] });
   }
 
   function remember(next: Favorite[]) {
@@ -692,9 +726,12 @@ export function DiscoverApp() {
   function addMeasurePoint(lng: number, lat: number) {
     const live = measureLive.current;
     if (live.mode === "point") {
-      setMeasurePoints([[lng, lat]]);
-      setMeasureFinished(true);
-      setMeasureCursor(null);
+      if (live.finished) {
+        setMeasurePoints([[lng, lat]]);
+        setMeasureFinished(false);
+        return;
+      }
+      setMeasurePoints((current) => [...current, [lng, lat]]);
       return;
     }
     if (live.finished) {
@@ -715,6 +752,7 @@ export function DiscoverApp() {
     const live = measureLive.current;
     if (live.mode === "distance" && live.points.length < 2) return;
     if (live.mode === "area" && live.points.length < 3) return;
+    if (live.mode === "point" && live.points.length < 1) return;
     setMeasureFinished(true);
     setMeasureCursor(null);
   }
@@ -791,7 +829,7 @@ export function DiscoverApp() {
   const preview = !previewHidden && selected && !previewFailed ? scenePreview(selected) : null;
   const measureKept = measureFinished && measurePoints.length > 0;
   const drawnExport = geometry && placeLabel === "Drawn area" ? areaExport(geometry) : null;
-  const lineExport = measureFinished && measureMode === "distance" && measurePoints.length >= 2 ? lineFeature(measurePoints) : null;
+  const measureExport = measureFinished ? measurementFeature(measureMode, measurePoints) : null;
   const measureData = measureOpen || measureKept ? measureFeatures(measureMode, measurePoints, measureCursor, measureFinished) : null;
   const measureText = measureOpen || measureKept ? measureLabel(measureMode, measurePoints, measureCursor, measureFinished, distanceUnit, areaUnit) : null;
   const measureAt = measureOpen || measureKept ? measureAnchor(measureMode, measurePoints, measureCursor, measureFinished) : null;
@@ -829,6 +867,7 @@ export function DiscoverApp() {
           drawMode={drawMode}
           sheetOpen={panelOpen}
           pillOpen={!panelOpen && results.length > 0}
+          cardOpen={Boolean(selected && !panelOpen)}
           onDraw={(next) => {
             try {
               setAoiHeld(true);
@@ -853,9 +892,10 @@ export function DiscoverApp() {
           onMeasureCursor={moveMeasure}
           onMeasureFinish={finishMeasure}
           onMeasureEnd={endMeasure}
+          onClearMeasure={clearMeasure}
           onPreviewError={() => setPreviewFailed(true)}
         />
-        <div className="map-chrome">
+        <div className="map-chrome short-screen">
           <div className="pointer-events-auto w-full">
             <SearchBar inputRef={searchRef} resetKey={searchReset} onPlace={choosePlace} onCoordinate={chooseCoordinate} />
           </div>
@@ -896,7 +936,7 @@ export function DiscoverApp() {
             }}
             onShare={openShare}
           />
-          {lineExport ? <FormatLinks feature={lineExport} /> : null}
+          {measureExport ? <FormatLinks feature={measureExport} /> : null}
           <button
             type="button"
             className="glass pointer-events-auto inline-flex h-11 max-w-full items-center rounded-full px-4 text-sm font-medium leading-none"
@@ -928,7 +968,7 @@ export function DiscoverApp() {
           {drawnExport ? <FormatLinks feature={drawnExport} /> : null}
           {notice ? <p className="glass pointer-events-auto rounded-2xl px-3 py-2 text-xs leading-5">{notice}</p> : null}
           {status === "idle" && !panelOpen ? (
-            <section className="glass pointer-events-auto w-full rounded-3xl p-4">
+            <section className="idle-card glass pointer-events-auto w-full rounded-3xl p-4">
               <h1 className="text-[17px] font-semibold tracking-tight">Find imagery for a place</h1>
               <p className="mt-1 text-sm text-muted">Search a place, coordinates, a box, or a boundary.</p>
               <div className="mt-3 flex gap-2">
@@ -1023,7 +1063,9 @@ export function DiscoverApp() {
                 const result = results.find((item) => item.id === id);
                 if (result?.bbox) {
                   const latitude = (result.bbox[1] + result.bbox[3]) / 2;
-                  mapRef.current?.fit(result.bbox, sceneFitZoom(result.bbox, result.resolutionMeters, latitude));
+                  const viewNow = mapRef.current?.getView();
+                  const zoom = viewNow ? sceneSelectionFit(result.bbox, viewNow.bounds, result.resolutionMeters, latitude) : null;
+                  if (zoom != null) mapRef.current?.fit(result.bbox, zoom);
                 }
               }}
               onAccess={setAccess}
@@ -1032,6 +1074,7 @@ export function DiscoverApp() {
               onDates={commitDates}
               onCloud={adjustCloud}
               onToggleSource={toggleSource}
+              onSetAllSources={setAllSources}
               onToggleFootprints={() => setShowFootprints((value) => !value)}
               onSaveResult={saveResult}
               onSaveArea={saveArea}
@@ -1041,6 +1084,7 @@ export function DiscoverApp() {
               areaSaved={areaSaved}
               clearById={clearById}
               upscalingId={upscalingId}
+              upscaleNote={upscaleNote}
               onUpscale={startUpscale}
             />
           </div>
@@ -1103,11 +1147,8 @@ function geometryKey(geometry: AreaGeometry | null): string {
 
 function areaExport(geometry: AreaGeometry): ExportFeature {
   const polygon = geometry.type === "Polygon" ? geometry : { type: "Polygon" as const, coordinates: geometry.coordinates[0] ?? [] };
-  return { name: "area", geometry: polygon, properties: { area_m2: Math.round(areaKm2(geometry) * 100_000_000) / 100 } };
-}
-
-function lineFeature(points: LngLat[]): ExportFeature {
-  return { name: "line", geometry: { type: "LineString", coordinates: points }, properties: { length_m: Math.round(geodesicLengthMeters(points) * 100) / 100 } };
+  const ring = (polygon.coordinates[0] ?? []) as LngLat[];
+  return { name: "area", geometry: polygon, properties: areaAttributes(areaKm2(geometry) * 1_000_000, ring) };
 }
 
 function FormatLinks({ feature }: { feature: ExportFeature }) {
@@ -1117,12 +1158,12 @@ function FormatLinks({ feature }: { feature: ExportFeature }) {
     ["shp", "Shapefile"],
   ] as const;
   return (
-    <div className="pointer-events-auto flex items-center gap-x-3">
+    <div className="glass pointer-events-auto flex max-w-full items-center gap-3 rounded-full px-3 text-sm leading-none">
       {links.map(([format, label]) => (
         <button
           key={format}
           type="button"
-          className="inline-flex h-8 items-center bg-transparent p-0 text-sm font-medium leading-none text-blue"
+          className="inline-flex h-11 items-center bg-transparent p-0 text-sm font-medium leading-none text-blue"
           onClick={() => {
             void geometryFile(feature, format).then((file) => {
               const url = URL.createObjectURL(file.blob);

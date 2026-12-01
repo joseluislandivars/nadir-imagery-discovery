@@ -1,16 +1,63 @@
 import JSZip from "jszip";
+import { geodesicAreaSquareMeters, geodesicLengthMeters, type LngLat, type MeasureMode } from "@/lib/measure";
 
 export type ExportFormat = "geojson" | "kml" | "shp";
 
 export type ExportGeometry =
   | { type: "Polygon"; coordinates: number[][][] }
-  | { type: "LineString"; coordinates: number[][] };
+  | { type: "LineString"; coordinates: number[][] }
+  | { type: "Point"; coordinates: number[] }
+  | { type: "MultiPoint"; coordinates: number[][] };
 
 export type ExportFeature = {
-  name: "area" | "line";
+  name: "area" | "line" | "point";
   geometry: ExportGeometry;
   properties: Record<string, number>;
 };
+
+/** Geometry and attributes for a finished measurement. */
+export function measurementFeature(mode: MeasureMode, points: LngLat[]): ExportFeature | null {
+  if (mode === "distance") {
+    if (points.length < 2) return null;
+    return { name: "line", geometry: { type: "LineString", coordinates: points }, properties: lineAttributes(points) };
+  }
+  if (mode === "area") {
+    if (points.length < 3) return null;
+    const ring = closeRing(points);
+    return {
+      name: "area",
+      geometry: { type: "Polygon", coordinates: [ring] },
+      properties: areaAttributes(geodesicAreaSquareMeters(points), ring as LngLat[]),
+    };
+  }
+  if (points.length === 1 && points[0]) {
+    const [lon, lat] = points[0];
+    return { name: "point", geometry: { type: "Point", coordinates: [lon, lat] }, properties: { lon, lat } };
+  }
+  if (points.length > 1) return { name: "point", geometry: { type: "MultiPoint", coordinates: points }, properties: { lon: points[0]?.[0] ?? 0, lat: points[0]?.[1] ?? 0 } };
+  return null;
+}
+
+const SQ_METERS_PER_ACRE = 4046.8564224;
+const METERS_PER_FOOT = 0.3048;
+
+export function lineAttributes(points: LngLat[]): Record<string, number> {
+  const length = geodesicLengthMeters(points);
+  return { length_m: round(length), length_ft: round(length / METERS_PER_FOOT) };
+}
+
+export function areaAttributes(areaSquareMeters: number, ring: LngLat[]): Record<string, number> {
+  return {
+    area_m2: round(areaSquareMeters),
+    perimeter_m: round(geodesicLengthMeters(closeRing(ring) as LngLat[])),
+    acres: round(areaSquareMeters / SQ_METERS_PER_ACRE, 4),
+  };
+}
+
+function round(value: number, digits = 2): number {
+  const scale = 10 ** digits;
+  return Math.round(value * scale) / scale;
+}
 
 const WGS84 =
   'GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["Degree",0.017453292519943295]]';
@@ -37,8 +84,10 @@ export function kml(feature: ExportFeature): string {
 }
 
 function kmlGeometry(geometry: ExportGeometry): string {
-  if (geometry.type === "LineString") {
-    return `<LineString><coordinates>${coordinates(geometry.coordinates)}</coordinates></LineString>`;
+  if (geometry.type === "LineString") return `<LineString><coordinates>${coordinates(geometry.coordinates)}</coordinates></LineString>`;
+  if (geometry.type === "Point") return `<Point><coordinates>${pair(geometry.coordinates)}</coordinates></Point>`;
+  if (geometry.type === "MultiPoint") {
+    return `<MultiGeometry>${geometry.coordinates.map((position) => `<Point><coordinates>${pair(position)}</coordinates></Point>`).join("")}</MultiGeometry>`;
   }
   const [outer, ...holes] = geometry.coordinates;
   const inner = holes.map((ring) => `<innerBoundaryIs><LinearRing><coordinates>${coordinates(ring)}</coordinates></LinearRing></innerBoundaryIs>`).join("");
@@ -46,7 +95,11 @@ function kmlGeometry(geometry: ExportGeometry): string {
 }
 
 function coordinates(ring: number[][]): string {
-  return ring.map((position) => `${position[0]},${position[1]},0`).join(" ");
+  return ring.map((position) => pair(position)).join(" ");
+}
+
+function pair(position: number[]): string {
+  return `${position[0]},${position[1]},0`;
 }
 
 function xml(value: string): string {
@@ -81,16 +134,25 @@ export function shapefileParts(feature: ExportFeature): { shp: Uint8Array; shx: 
 }
 
 function shapeRecord(geometry: ExportGeometry): { kind: number; box: [number, number, number, number]; content: Uint8Array } {
+  if (geometry.type === "Point") {
+    const box = bounds([geometry.coordinates]);
+    const content = new Uint8Array(20);
+    const view = new DataView(content.buffer);
+    view.setInt32(0, 1, true);
+    view.setFloat64(4, geometry.coordinates[0] ?? 0, true);
+    view.setFloat64(12, geometry.coordinates[1] ?? 0, true);
+    return { kind: 1, box, content };
+  }
+  if (geometry.type === "MultiPoint") {
+    return packedPoints(8, geometry.coordinates);
+  }
   const rings = geometry.type === "LineString" ? [geometry.coordinates] : geometry.coordinates.map((ring, index) => wind(closeRing(ring), index === 0));
   const points = rings.flat();
   const box = bounds(points);
   const content = new Uint8Array(44 + rings.length * 4 + points.length * 16);
   const view = new DataView(content.buffer);
   view.setInt32(0, geometry.type === "LineString" ? 3 : 5, true);
-  view.setFloat64(4, box[0], true);
-  view.setFloat64(12, box[1], true);
-  view.setFloat64(20, box[2], true);
-  view.setFloat64(28, box[3], true);
+  writeBox(view, 4, box);
   view.setInt32(36, rings.length, true);
   view.setInt32(40, points.length, true);
   let part = 0;
@@ -98,13 +160,33 @@ function shapeRecord(geometry: ExportGeometry): { kind: number; box: [number, nu
     view.setInt32(44 + index * 4, part, true);
     part += ring.length;
   });
-  let offset = 44 + rings.length * 4;
-  for (const position of points) {
-    view.setFloat64(offset, position[0] ?? 0, true);
-    view.setFloat64(offset + 8, position[1] ?? 0, true);
-    offset += 16;
-  }
+  writePoints(view, 44 + rings.length * 4, points);
   return { kind: geometry.type === "LineString" ? 3 : 5, box, content };
+}
+
+function packedPoints(kind: number, points: number[][]): { kind: number; box: [number, number, number, number]; content: Uint8Array } {
+  const box = bounds(points);
+  const content = new Uint8Array(40 + points.length * 16);
+  const view = new DataView(content.buffer);
+  view.setInt32(0, kind, true);
+  writeBox(view, 4, box);
+  view.setInt32(36, points.length, true);
+  writePoints(view, 40, points);
+  return { kind, box, content };
+}
+
+function writeBox(view: DataView, offset: number, box: [number, number, number, number]) {
+  view.setFloat64(offset, box[0], true);
+  view.setFloat64(offset + 8, box[1], true);
+  view.setFloat64(offset + 16, box[2], true);
+  view.setFloat64(offset + 24, box[3], true);
+}
+
+function writePoints(view: DataView, offset: number, points: number[][]) {
+  points.forEach((position, index) => {
+    view.setFloat64(offset + index * 16, position[0] ?? 0, true);
+    view.setFloat64(offset + index * 16 + 8, position[1] ?? 0, true);
+  });
 }
 
 function writeHeader(bytes: Uint8Array, words: number, kind: number, box: [number, number, number, number]) {
@@ -134,13 +216,15 @@ function dbf(properties: Record<string, number>): Uint8Array {
     const field = name.slice(0, 10);
     for (let i = 0; i < field.length; i += 1) bytes[offset + i] = field.charCodeAt(i);
     bytes[offset + 11] = 78;
+    const decimals = name === "lat" || name === "lon" ? 6 : name === "acres" ? 4 : 2;
     bytes[offset + 16] = 18;
-    bytes[offset + 17] = 2;
+    bytes[offset + 17] = decimals;
   });
   bytes[header - 1] = 13;
   bytes[header] = 32;
-  fields.forEach(([, value], index) => {
-    const shown = value.toFixed(2).slice(0, 18).padStart(18, " ");
+  fields.forEach(([name, value], index) => {
+    const decimals = name === "lat" || name === "lon" ? 6 : name === "acres" ? 4 : 2;
+    const shown = value.toFixed(decimals).slice(0, 18).padStart(18, " ");
     const start = header + 1 + index * 18;
     for (let i = 0; i < shown.length; i += 1) bytes[start + i] = shown.charCodeAt(i);
   });

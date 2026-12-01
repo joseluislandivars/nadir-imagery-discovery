@@ -157,6 +157,22 @@ describe("share links", () => {
     expect(written.path).toContain("simplified=1");
     expect(readShare(written.path)?.geometrySimplified).toBe(true);
   });
+
+  it("restores a none basemap together with the bbox, dates, and point", () => {
+    const restored = readShare(
+      "/?lat=27.67134&lng=-97.38903&z=15.00&bbox=-97.39503%2C27.66944%2C-97.39098%2C27.67305&from=2021-12-01&to=2026-12-01&cloud=0&base=none&point=27.67124%2C-97.39300",
+    );
+    expect(restored?.basemap).toBe("none");
+    expect(restored?.zoom).toBe(15);
+    expect(restored?.lat).toBeCloseTo(27.67134);
+    expect(restored?.lng).toBeCloseTo(-97.38903);
+    expect(restored?.from).toBe("2021-12-01");
+    expect(restored?.to).toBe("2026-12-01");
+    expect(restored?.cloud).toBe(0);
+    expect(restored?.point).toEqual([-97.393, 27.67124]);
+    expect(restored?.geometry?.type).toBe("Polygon");
+    expect(restored?.geometry && geometryBBox(restored.geometry)).toEqual([-97.39503, 27.66944, -97.39098, 27.67305]);
+  });
 });
 
 describe("catalog normalization", () => {
@@ -501,22 +517,22 @@ describe("full-resolution tiles", () => {
 });
 
 describe("rate limit address", () => {
-  it("prefers the platform address and does not put visitors in one bucket", () => {
-    const headers = new Headers({
+  it("uses only the platform address and ignores headers a visitor can forge", () => {
+    const forged = {
       "x-forwarded-for": "203.0.113.9, 198.51.100.8",
       "x-real-ip": "203.0.113.4",
-      "x-vercel-forwarded-for": "192.0.2.10",
-    });
-    expect(platformClientAddress(headers)).toBe("192.0.2.10");
-    expect(platformClientAddress(new Headers({ "x-forwarded-for": "203.0.113.9, 198.51.100.8" }))).toBe("198.51.100.8");
-    expect(platformClientAddress(new Headers({ "x-real-ip": "203.0.113.4" }))).toBe("203.0.113.4");
-    expect(platformClientAddress(new Headers({ "x-vercel-forwarded-for": "not-an-ip", "x-real-ip": "198.51.100.20" }))).toBe("198.51.100.20");
-    const first = "a".repeat(32);
-    const second = "b".repeat(32);
-    expect(platformClientAddress(new Headers({ "x-nadir-visitor": first }))).toBe(`visitor:${first}`);
-    expect(platformClientAddress(new Headers({ cookie: `nadir_rl=${second}` }))).not.toBe(platformClientAddress(new Headers({ cookie: `nadir_rl=${first}` })));
+      "cf-connecting-ip": "198.51.100.7",
+      forwarded: 'for=203.0.113.9',
+      "x-nadir-visitor": "a".repeat(32),
+      cookie: `nadir_rl=${"b".repeat(32)}`,
+      "user-agent": "spoofed",
+    };
+    expect(platformClientAddress(new Headers({ ...forged, "x-vercel-forwarded-for": "192.0.2.10" }))).toBe("192.0.2.10");
+    expect(platformClientAddress(new Headers({ ...forged, "x-vercel-forwarded-for": "203.0.113.9, 192.0.2.20" }))).toBe("192.0.2.20");
+    expect(platformClientAddress(new Headers(forged))).toBe("direct");
+    expect(platformClientAddress(new Headers({ "x-vercel-forwarded-for": "not-an-ip" }))).toBe("direct");
+    expect(platformClientAddress(new Headers())).toBe("direct");
     expect(platformClientAddress(new Headers())).not.toBe("shared");
-    expect(platformClientAddress(new Headers({ "user-agent": "one" }))).not.toBe(platformClientAddress(new Headers({ "user-agent": "two" })));
   });
 });
 

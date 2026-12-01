@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ExternalLink, Info, Star, X } from "lucide-react";
-import { CATALOGS, CATALOG_BY_ID, SOURCE_HINTS, catalogColor } from "@/lib/catalog";
+import { CATALOGS, CATALOG_BY_ID, SEARCHABLE_IDS, SOURCE_HINTS, catalogColor, sourceSelection } from "@/lib/catalog";
+import { DATE_PRESETS, activeDatePreset, presetRange } from "@/lib/dates";
 import { favoriteHeading } from "@/lib/favorites";
 import { cn } from "@/lib/cn";
 import { formatAreaKm2 } from "@/lib/format";
@@ -43,6 +44,7 @@ export function ResultsPanel({
   onDates,
   onCloud,
   onToggleSource,
+  onSetAllSources,
   onToggleFootprints,
   onSaveResult,
   onSaveArea,
@@ -52,6 +54,7 @@ export function ResultsPanel({
   areaSaved,
   clearById,
   upscalingId,
+  upscaleNote,
   onUpscale,
 }: {
   mode: "results" | "favorites";
@@ -80,6 +83,7 @@ export function ResultsPanel({
   onDates: (dates: { from: string; to: string }) => void;
   onCloud: (value: number, committed: boolean) => void;
   onToggleSource: (id: string) => void;
+  onSetAllSources: (enabled: boolean) => void;
   onToggleFootprints: () => void;
   onSaveResult: (result: ImageryResult) => void;
   onSaveArea: () => void;
@@ -89,6 +93,7 @@ export function ResultsPanel({
   areaSaved: boolean;
   clearById: Record<string, number | null | undefined>;
   upscalingId: string | null;
+  upscaleNote: { id: string; text: string } | null;
   onUpscale: (result: ImageryResult) => void;
 }) {
   const handoffs = buildCommercialCards({ center, zoom, geometry, from: dates.from, to: dates.to });
@@ -152,6 +157,7 @@ export function ResultsPanel({
             saved={favorites.some((favorite) => favorite.result?.id === selected.id)}
             clear={clearById[selected.id]}
             upscaling={upscalingId === selected.id}
+            upscaleNote={upscaleNote?.id === selected.id ? upscaleNote.text : null}
             onUpscale={() => onUpscale(selected)}
             onSave={() => onSaveResult(selected)}
           />
@@ -172,10 +178,9 @@ export function ResultsPanel({
               ))}
             </div>
             <div className="mt-3 flex flex-wrap gap-1">
-              <Preset label="90 days" onClick={() => onDates(rangeDays(90))} />
-              <Preset label="1 year" onClick={() => onDates(rangeYears(1))} />
-              <Preset label="3 years" onClick={() => onDates(rangeYears(3))} />
-              <Preset label="5 years" onClick={() => onDates(rangeYears(5))} />
+              {DATE_PRESETS.map((preset) => (
+                <Preset key={preset.label} label={preset.label} pressed={activeDatePreset(dates) === preset.label} onClick={() => onDates(presetRange(preset))} />
+              ))}
             </div>
             <div className="mt-2 grid grid-cols-2 gap-2">
               <label className="text-xs text-muted">
@@ -228,6 +233,7 @@ export function ResultsPanel({
                 </button>
               </div>
               <div className="grid">
+                <SelectAll enabledSources={enabledSources} onSetAllSources={onSetAllSources} />
                 {CATALOGS.filter((catalog) => catalog.searchable).map((catalog) => {
                   const statusRow = sources.find((source) => source.id === catalog.id);
                   const count = scenes.filter((result) => result.sourceId === catalog.id).length;
@@ -406,6 +412,7 @@ function Detail({
   saved,
   clear,
   upscaling,
+  upscaleNote,
   onUpscale,
   onSave,
 }: {
@@ -413,6 +420,7 @@ function Detail({
   saved: boolean;
   clear: number | null | undefined;
   upscaling: boolean;
+  upscaleNote: string | null;
   onUpscale: () => void;
   onSave: () => void;
 }) {
@@ -473,8 +481,16 @@ function Detail({
               }}
               className="inline-flex h-11 items-center justify-center rounded-full border border-black/10 text-sm font-medium disabled:opacity-50"
             >
-              4× upscale
+              Download 4× upscale
             </button>
+            {upscaling ? (
+              <p className="inline-flex items-center justify-center gap-2 text-xs text-muted">
+                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-black/15 border-t-black/70" aria-hidden="true" />
+                Creating 4× file…
+              </p>
+            ) : upscaleNote ? (
+              <p className="text-center text-xs text-muted">{upscaleNote}</p>
+            ) : null}
             <a className="text-center text-[11px] text-blue" href={upscale.creditUrl} target="_blank" rel="noreferrer">
               {upscale.name}
             </a>
@@ -555,11 +571,32 @@ function HandoffGroup({
   );
 }
 
-function Preset({ label, onClick }: { label: string; onClick: () => void }) {
+function Preset({ label, pressed, onClick }: { label: string; pressed: boolean; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="inline-flex h-11 items-center rounded-full bg-black/5 px-3 text-sm">
+    <button type="button" aria-pressed={pressed} onClick={onClick} className={cn("inline-flex h-11 items-center rounded-full px-3 text-sm", pressed ? "bg-white shadow-sm" : "bg-black/5")}>
       {label}
     </button>
+  );
+}
+
+function SelectAll({ enabledSources, onSetAllSources }: { enabledSources: string[]; onSetAllSources: (enabled: boolean) => void }) {
+  const state = sourceSelection(enabledSources, SEARCHABLE_IDS);
+  const checked = state === "all";
+  return (
+    <div className="flex h-10 items-center rounded-lg pr-0.5 pl-2 md:h-[34px]">
+      <span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-none">Select all</span>
+      <span className="w-11 shrink-0" />
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={state === "some" ? "mixed" : checked}
+        aria-label="Select all"
+        className="grid h-10 w-10 shrink-0 place-items-center md:h-[34px] md:w-8"
+        onClick={() => onSetAllSources(!checked)}
+      >
+        <span className={cn("grid h-4 w-4 place-items-center rounded border text-[10px] leading-none", state === "none" ? "border-black/20" : "border-blue bg-blue text-white")}>{checked ? "✓" : state === "some" ? "–" : ""}</span>
+      </button>
+    </div>
   );
 }
 
@@ -573,15 +610,3 @@ function Skeleton() {
   );
 }
 
-function rangeDays(days: number): { from: string; to: string } {
-  const end = new Date();
-  const start = new Date(end);
-  start.setUTCDate(start.getUTCDate() - days);
-  return { from: start.toISOString().slice(0, 10), to: end.toISOString().slice(0, 10) };
-}
-
-function rangeYears(years: number): { from: string; to: string } {
-  const end = new Date();
-  const start = new Date(Date.UTC(end.getUTCFullYear() - years, end.getUTCMonth(), end.getUTCDate()));
-  return { from: start.toISOString().slice(0, 10), to: end.toISOString().slice(0, 10) };
-}
