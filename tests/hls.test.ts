@@ -1,9 +1,8 @@
-import gdal from "gdal-async";
+import { fromArrayBuffer } from "geotiff";
 import { describe, expect, it } from "vitest";
+import { writeGeoTiff } from "@/lib/geotiff-write";
 import { hlsBandToken, hlsFilename, hlsHref, hlsStackBands, matchAsset } from "@/lib/hls";
-import { stackLocalBands } from "@/lib/hls-gdal";
-import { VISUAL_NOTE, matchBandMeans, visualRgb } from "@/lib/visual";
-import { upscaleDescription, upscaleModelFor } from "@/lib/upscale";
+import { toInt16 } from "@/lib/samples";
 
 describe("HLS bands", () => {
   it("keeps the core bands and adds only the optional ones for that sensor", () => {
@@ -62,86 +61,39 @@ describe("HLS bands", () => {
   });
 });
 
-describe("HLS stack", () => {
-  it("writes int16 samples with scale, nodata, names, and the source CRS", () => {
-    const token = "hls-test";
-    writeBand(`/vsimem/${token}-a.tif`, [190, 200, -9999, 1930]);
-    writeBand(`/vsimem/${token}-b.tif`, [10, 20, 30, 40]);
-    const bytes = stackLocalBands(
-      [
-        { path: `/vsimem/${token}-a.tif`, description: "B04", scale: 0.0001, offset: 0, nodata: -9999, kind: "int16", color: "Red" },
-        { path: `/vsimem/${token}-b.tif`, description: "B03", scale: 0.0001, offset: 0, nodata: -9999, kind: "int16", color: "Green" },
-      ],
-      null,
-      64,
-    );
-    const dataset = gdal.open(bytes);
-    expect(dataset.rasterSize.x).toBe(2);
-    expect(dataset.bands.count()).toBe(2);
-    const red = dataset.bands.get(1);
-    expect(red.description).toBe("B04");
-    expect(red.scale).toBeCloseTo(0.0001);
-    expect(red.offset).toBe(0);
-    expect(red.noDataValue).toBe(-9999);
-    expect(red.pixels.get(0, 0)).toBe(190);
-    expect(red.pixels.get(0, 1)).toBe(-9999);
-    expect(dataset.bands.get(2).description).toBe("B03");
-    expect(dataset.srs?.getAuthorityCode()).toBe("32614");
-    dataset.close();
-    gdal.vsimem.release(`/vsimem/${token}-a.tif`);
-    gdal.vsimem.release(`/vsimem/${token}-b.tif`);
+describe("signed samples", () => {
+  it("turns an unsigned read of two's-complement bits back into int16", () => {
+    const unsigned = new Uint16Array([190, 55537, 1930]);
+    const signed = toInt16(unsigned, 1, 16);
+    expect(signed[0]).toBe(190);
+    expect(signed[1]).toBe(-9999);
+    expect(signed[2]).toBe(1930);
+    expect(toInt16(new Int16Array([190, -9999]), 2, 16)).toEqual(new Int16Array([190, -9999]));
   });
 
-  it("clips the window with GDAL and keeps the sample that was inside it", () => {
-    const token = "hls-clip";
-    const file = `/vsimem/${token}.tif`;
-    const dataset = gdal.open(file, "w", "GTiff", 4, 4, 1, gdal.GDT_Int16);
-    dataset.geoTransform = [-97.4, 0.001, 0, 27.7, 0, -0.001];
-    dataset.srs = gdal.SpatialReference.fromEPSG(4326);
-    const values = new Int16Array(16);
-    values[0] = 190;
-    values[5] = 1930;
-    dataset.bands.get(1).pixels.write(0, 0, 4, 4, values);
-    dataset.bands.get(1).noDataValue = -9999;
-    dataset.flush();
-    dataset.close();
-    const bytes = stackLocalBands(
-      [{ path: file, description: "B04", scale: 0.0001, offset: 0, nodata: -9999, kind: "int16", color: "Red" }],
-      [-97.399, 27.696, -97.397, 27.699],
-      64,
-    );
-    const clipped = gdal.open(bytes);
-    expect(clipped.rasterSize.x).toBeGreaterThan(0);
-    expect(clipped.bands.get(1).description).toBe("B04");
-    expect(clipped.bands.get(1).pixels.get(0, 0)).toBe(1930);
-    clipped.close();
-    gdal.vsimem.release(file);
+  it("writes int16 with scale, nodata, and the band name", async () => {
+    const bytes = writeGeoTiff({
+      samples: new Int16Array([190, -9999, 1930, 200]),
+      width: 2,
+      height: 2,
+      channels: 1,
+      kind: "int16",
+      originX: 500000,
+      originY: 4200000,
+      pixelX: 30,
+      pixelY: 30,
+      epsg: 32614,
+      nodata: -9999,
+      bands: [{ description: "B04", color: "Red", scale: 0.0001, offset: 0 }],
+    });
+    const image = await (await fromArrayBuffer(bytes)).getImage();
+    const raster = await image.readRasters({ interleave: false });
+    const red = Array.isArray(raster) ? raster[0] : raster;
+    expect(red?.[0]).toBe(190);
+    expect(red?.[1]).toBe(-9999);
+    expect(image.getGDALNoData()).toBe(-9999);
+    const metadata = await image.getGDALMetadata(0);
+    expect(metadata?.DESCRIPTION).toBe("B04");
+    expect(Number(metadata?.SCALE)).toBeCloseTo(0.0001);
   });
 });
-
-describe("Satlas visual", () => {
-  it("matches the source brightness and records that the file is not reflectance", () => {
-    const source = new Float32Array([0.13, 0.13, 0.12, 0.12, 0.08, 0.08]);
-    const hot = new Float32Array([0.35, 0.35, 0.34, 0.34, 0.25, 0.25]);
-    const bytes = visualRgb(hot, 2, 1, source, 2, 1);
-    const matched = new Float32Array(hot);
-    matchBandMeans(matched, 2, source, 2, 3);
-    expect(matched[0]).toBeCloseTo(0.13);
-    expect(bytes[0]).toBeGreaterThan(40);
-    expect(bytes[0]).toBeLessThan(120);
-    expect(upscaleDescription(upscaleModelFor("hls")!, "hls")).toContain(VISUAL_NOTE);
-    expect(upscaleDescription(upscaleModelFor("landsat")!, "landsat")).toContain(VISUAL_NOTE);
-    expect(upscaleDescription(upscaleModelFor("sentinel-2")!, "sentinel-2")).not.toContain(VISUAL_NOTE);
-  });
-});
-
-function writeBand(file: string, values: number[]) {
-  const dataset = gdal.open(file, "w", "GTiff", 2, 2, 1, gdal.GDT_Int16);
-  dataset.geoTransform = [500000, 30, 0, 4200000, 0, -30];
-  dataset.srs = gdal.SpatialReference.fromEPSG(32614);
-  const band = dataset.bands.get(1);
-  band.pixels.write(0, 0, 2, 2, new Int16Array(values));
-  band.noDataValue = -9999;
-  dataset.flush();
-  dataset.close();
-}

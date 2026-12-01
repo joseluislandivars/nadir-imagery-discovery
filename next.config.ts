@@ -1,17 +1,26 @@
 import type { NextConfig } from "next";
 
+/** Keep the publish from copying unused ONNX builds. The CPU runtime stays included for 4× upscale. */
+const heavyNativeExcludes = [
+  "./node_modules/onnxruntime-node/bin/napi-v6/darwin/**",
+  "./node_modules/onnxruntime-node/bin/napi-v6/win32/**",
+  "./node_modules/onnxruntime-node/bin/napi-v6/linux/arm64/**",
+  "./node_modules/onnxruntime-node/bin/napi-v6/linux/x64/libonnxruntime_providers_cuda.so",
+  "./node_modules/onnxruntime-node/bin/napi-v6/linux/x64/libonnxruntime_providers_tensorrt.so",
+];
+
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["onnxruntime-node", "gdal-async"],
+  serverExternalPackages: ["onnxruntime-node"],
+  outputFileTracingExcludes: {
+    "*": heavyNativeExcludes,
+  },
   outputFileTracingIncludes: {
     "/api/imagery/upscale": [
       "./models/**/*",
       "./node_modules/onnxruntime-node/bin/napi-v6/linux/x64/onnxruntime_binding.node",
       "./node_modules/onnxruntime-node/bin/napi-v6/linux/x64/libonnxruntime.so.1",
       "./node_modules/onnxruntime-node/bin/napi-v6/linux/x64/libonnxruntime_providers_shared.so",
-      "./node_modules/gdal-async/lib/binding/node-v127-linux-x64/gdal.node",
     ],
-    "/api/imagery/download": ["./node_modules/gdal-async/lib/binding/node-v127-linux-x64/gdal.node"],
-    "/api/download": ["./node_modules/gdal-async/lib/binding/node-v127-linux-x64/gdal.node"],
   },
   cacheComponents: true,
   partialPrefetching: true,
