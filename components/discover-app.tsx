@@ -113,7 +113,7 @@ export function DiscoverApp() {
   const [geometry, setGeometry] = useState<AreaGeometry | null>(null);
   const [located, setLocated] = useState<{ lat: number; lon: number } | null>(null);
   const [weatherBusy, setWeatherBusy] = useState(false);
-  const [era5Ready, setEra5Ready] = useState(false);
+  const [weatherReady, setWeatherReady] = useState({ nldas: false, era5: false });
   const [placeLabel, setPlaceLabel] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [results, setResults] = useState<ImageryResult[]>([]);
@@ -181,8 +181,8 @@ export function DiscoverApp() {
     let cancel = false;
     void fetch("/api/weather?available=1")
       .then((response) => (response.ok ? response.json() : null))
-      .then((body: { era5?: boolean } | null) => {
-        if (!cancel && body?.era5 === true) setEra5Ready(true);
+      .then((body: { nldas?: boolean; era5?: boolean } | null) => {
+        if (!cancel && body) setWeatherReady({ nldas: body.nldas === true, era5: body.era5 === true });
       })
       .catch(() => undefined);
     return () => {
@@ -770,6 +770,7 @@ export function DiscoverApp() {
 
   function adjustCloud(value: number, immediate: boolean) {
     updateFilters({ cloud: value });
+    if (immediate && geometryRef.current) syncAddress(geometryRef.current, selectedIdRef.current);
     if (cloudTimer.current != null) window.clearTimeout(cloudTimer.current);
     const area = geometry;
     if (!area || value <= loadedCloud.current) {
@@ -1162,7 +1163,7 @@ export function DiscoverApp() {
               </button>
             </div>
           ) : null}
-          {weatherAt && showWeatherButton(weatherAt.lat, weatherAt.lon, era5Ready) ? (
+          {weatherAt && showWeatherButton(weatherAt.lat, weatherAt.lon, weatherReady) ? (
             <button
               type="button"
               className="glass pointer-events-auto inline-flex h-11 items-center rounded-full px-4 text-sm font-medium leading-none disabled:opacity-60"

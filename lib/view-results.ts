@@ -34,6 +34,11 @@ export function visibleScenes(
   return scenes.sort((a, b) => compareScenes(a, b, sort, clearById, cloudById));
 }
 
+/** Catalog order for one page. Clearest uses area cloud when the search measured it. */
+export function orderedResults(results: ImageryResult[], sort: ResultSort): ImageryResult[] {
+  return [...results].sort((a, b) => compareScenes(a, b, sort));
+}
+
 /** Footprints stay off until asked. The selected scene can still outline. */
 export function mapFootprints<T extends { selected: boolean }>(footprints: T[], showAll: boolean): T[] {
   if (showAll) return footprints;
@@ -55,9 +60,22 @@ function compareScenes(
     const cloud = cloudValue(a, clearById, cloudById) - cloudValue(b, clearById, cloudById);
     if (cloud !== 0) return cloud;
   }
-  const aTime = a.acquiredAt ? Date.parse(a.acquiredAt) : 0;
-  const bTime = b.acquiredAt ? Date.parse(b.acquiredAt) : 0;
+  const aTime = sceneTime(a);
+  const bTime = sceneTime(b);
   return sort === "oldest" ? aTime - bTime : bTime - aTime;
+}
+
+function sceneTime(result: ImageryResult): number {
+  if (result.acquiredAt) {
+    const parsed = Date.parse(result.acquiredAt);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  const match = /(\d{4})(\d{2})(\d{2})/.exec(result.itemId);
+  if (!match) return 0;
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return 0;
+  return Date.parse(`${match[1]}-${match[2]}-${match[3]}T00:00:00Z`);
 }
 
 function cloudValue(
@@ -65,5 +83,7 @@ function cloudValue(
   clearById?: Record<string, number | null | undefined>,
   cloudById?: Record<string, number | null | undefined>,
 ): number {
-  return sceneCloudPercent(result, clearById?.[result.id], cloudById?.[result.id]) ?? 101;
+  const measured = cloudById?.[result.id];
+  const area = measured != null && Number.isFinite(measured) ? measured : result.areaCloudCover;
+  return sceneCloudPercent(result, clearById?.[result.id], area) ?? 101;
 }

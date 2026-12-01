@@ -16,10 +16,49 @@ export type Era5Hour = {
 
 export type Era5Cell = { lat: number; lon: number };
 
-/** The weather button is on for NLDAS land, and elsewhere only when ERA5 is configured. */
-export function showWeatherButton(lat: number, lon: number, era5Configured: boolean): boolean {
+export type WeatherReady = { nldas: boolean; era5: boolean };
+
+/** The weather button follows the source that can actually run: NLDAS on land, ERA5 elsewhere. */
+export function showWeatherButton(lat: number, lon: number, ready: boolean | WeatherReady): boolean {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
-  return nldasLand(lat, lon) || era5Configured;
+  const flags = typeof ready === "boolean" ? { nldas: true, era5: ready } : ready;
+  if (nldasLand(lat, lon)) return flags.nldas;
+  return flags.era5;
+}
+
+/** Job URL from a CDS execution reply. The new API puts it on a monitor or self link, not only on jobID. */
+export function cdsJobLocation(body: unknown, locationHeader: string | null): string | null {
+  if (body && typeof body === "object") {
+    const record = body as Record<string, unknown>;
+    const jobId = record.jobID ?? record.jobId;
+    if (typeof jobId === "string" && /^[\w-]{1,80}$/.test(jobId)) {
+      return `https://cds.climate.copernicus.eu/api/retrieve/v1/jobs/${jobId}`;
+    }
+    const links = record.links;
+    if (Array.isArray(links)) {
+      for (const rel of ["monitor", "self"]) {
+        for (const link of links) {
+          if (!link || typeof link !== "object") continue;
+          const item = link as { rel?: unknown; href?: unknown };
+          if (item.rel !== rel || typeof item.href !== "string") continue;
+          const href = cdsHttps(item.href);
+          if (href) return href;
+        }
+      }
+    }
+  }
+  return locationHeader ? cdsHttps(locationHeader) : null;
+}
+
+function cdsHttps(value: string): string | null {
+  try {
+    const url = new URL(value, "https://cds.climate.copernicus.eu");
+    if (url.protocol !== "https:" || url.username || url.password) return null;
+    if (url.hostname !== "cds.climate.copernicus.eu") return null;
+    return url.href;
+  } catch {
+    return null;
+  }
 }
 
 /** Nearest 0.25° ERA5 grid point. */

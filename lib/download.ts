@@ -83,12 +83,39 @@ export function safeRangeHeader(value: string | null): string | null {
   return value;
 }
 
-export async function openAllowedDownload(url: string, range: string | null, signal?: AbortSignal, hops = 0): Promise<Response> {
+export function contentLengthHeader(headers: Headers): number | null {
+  const length = headers.get("content-length");
+  if (length && /^\d+$/.test(length)) return Number(length);
+  const range = headers.get("content-range");
+  const match = range ? /^bytes \d+-\d+\/(\d+)$/.exec(range) : null;
+  return match ? Number(match[1]) : null;
+}
+
+/** Length of an allowlisted file without reading its body. */
+export async function probeContentLength(url: string, signal?: AbortSignal): Promise<number | null> {
+  const head = await openAllowedDownload(url, null, signal, 0, "HEAD");
+  const headLength = contentLengthHeader(head.headers);
+  await head.body?.cancel();
+  if ((head.status === 200 || head.status === 204) && headLength != null) return headLength;
+  const ranged = await openAllowedDownload(url, "bytes=0-0", signal);
+  const rangedLength = contentLengthHeader(ranged.headers);
+  await ranged.body?.cancel();
+  if ((ranged.status === 200 || ranged.status === 206) && rangedLength != null) return rangedLength;
+  return null;
+}
+
+export async function openAllowedDownload(
+  url: string,
+  range: string | null,
+  signal?: AbortSignal,
+  hops = 0,
+  method: "GET" | "HEAD" = "GET",
+): Promise<Response> {
   if (!isAllowedDownloadUrl(url)) throw new DownloadError("That download host is not allowed.");
   const headers = new Headers({ "User-Agent": USER_AGENT });
   if (range) headers.set("Range", range);
   const upstream = await fetch(url, {
-    method: "GET",
+    method,
     redirect: "manual",
     headers,
     signal,
@@ -100,7 +127,7 @@ export async function openAllowedDownload(url: string, range: string | null, sig
     if (!location || hops >= 3) throw new DownloadError("That download redirect is not allowed.");
     const next = new URL(location, url).href;
     if (!isAllowedDownloadUrl(next)) throw new DownloadError("That download redirect is not allowed.");
-    return openAllowedDownload(next, range, signal, hops + 1);
+    return openAllowedDownload(next, range, signal, hops + 1, method);
   }
   return upstream;
 }

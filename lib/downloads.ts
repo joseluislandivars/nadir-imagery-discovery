@@ -12,6 +12,7 @@ export function analysisDownloadHref(
   assets: { id: string; role: string; href: string | null; downloadPath: string | null }[],
   geometry: AreaGeometry | null,
 ): string | null {
+  if (sourceId === "sentinel-1" && !geometry) return null;
   const full = fullFileHref(assets);
   if (!full) return null;
   if (!geometry || !CLIP_SOURCES.has(sourceId)) return full;

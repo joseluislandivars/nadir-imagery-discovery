@@ -15,6 +15,7 @@ import {
   sampleFromReading,
   utcHoursOnChicagoDate,
   weatherFilename,
+  weatherPoint,
   weatherSpan,
   type HourSample,
 } from "@/lib/wea";
@@ -121,6 +122,12 @@ describe("wea file", () => {
       completeThrough: addCalendarDays(january, 2),
     });
     return expect(through).resolves.toEqual({ year: 2026, month: 1, day: 3 });
+  });
+
+  it("reads longitude from lon or lng and rejects a missing one", () => {
+    expect(weatherPoint(new URLSearchParams("lat=37.76935&lon=-122.47447"))).toEqual({ lat: 37.76935, lon: -122.47447 });
+    expect(weatherPoint(new URLSearchParams("lat=37.76935&lng=-122.47447"))).toEqual({ lat: 37.76935, lon: -122.47447 });
+    expect(weatherPoint(new URLSearchParams("lat=37.76935"))).toBeNull();
   });
 });
 

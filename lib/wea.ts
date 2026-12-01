@@ -62,6 +62,17 @@ export function nldasCell(lat: number, lon: number): NldasCell | null {
   };
 }
 
+/** Accept lon or lng. A missing longitude is not zero. */
+export function weatherPoint(params: { get(name: string): string | null }): { lat: number; lon: number } | null {
+  const latText = params.get("lat");
+  const lonText = params.get("lon") ?? params.get("lng");
+  if (latText == null || lonText == null || latText.trim() === "" || lonText.trim() === "") return null;
+  const lat = Number(latText);
+  const lon = Number(lonText);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return { lat, lon };
+}
+
 export function weatherFilename(lat: number, lon: number, year: number): string {
   return `nadir_weather_${lat.toFixed(4)}_${lon.toFixed(4)}_${year}.wea`;
 }

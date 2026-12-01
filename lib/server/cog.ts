@@ -192,7 +192,7 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 function acquire(): Promise<void> {
-  if (running < 3) {
+  if (running < 8) {
     running += 1;
     return Promise.resolve();
   }

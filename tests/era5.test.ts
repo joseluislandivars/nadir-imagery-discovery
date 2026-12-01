@@ -8,6 +8,7 @@ import {
   era5Span,
   era5Wea,
   relativeHumidityFromDewpoint,
+  cdsJobLocation,
   showWeatherButton,
   type Era5Hour,
 } from "@/lib/era5";
@@ -42,7 +43,17 @@ describe("ERA5 weather", () => {
     expect(showWeatherButton(-23.55, -46.63, true)).toBe(true);
     expect(showWeatherButton(25.5, -90, false)).toBe(false);
     expect(showWeatherButton(25.5, -90, true)).toBe(true);
+    expect(showWeatherButton(37.76935, -122.47447, { nldas: false, era5: true })).toBe(false);
+    expect(showWeatherButton(37.76935, -122.47447, { nldas: true, era5: false })).toBe(true);
+    expect(showWeatherButton(-23.55, -46.63, { nldas: true, era5: false })).toBe(false);
     expect(era5Cell(-23.55, -46.63)).toEqual({ lat: -23.5, lon: -46.75 });
+  });
+
+  it("reads a CDS job from the monitor link when the body has no jobID", () => {
+    const href = "https://cds.climate.copernicus.eu/api/retrieve/v1/jobs/abc";
+    expect(cdsJobLocation({ status: "accepted", links: [{ rel: "monitor", href }] }, null)).toBe(href);
+    expect(cdsJobLocation({ jobID: "abc" }, null)).toBe(href);
+    expect(cdsJobLocation({}, "https://example.test/jobs/abc")).toBeNull();
   });
 
   it("stops five days back and never asks for a day a month does not have", () => {

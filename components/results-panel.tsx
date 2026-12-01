@@ -136,6 +136,7 @@ export function ResultsPanel({
   const cloudOff = CLOUD_FREE_SOURCES.has(sourceFocus ?? "");
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [downloading, setDownloading] = useState(false);
+  const [downloadNote, setDownloadNote] = useState<string | null>(null);
   const [draftDates, setDraftDates] = useState(dates);
   const dateTimer = useRef<number | null>(null);
   useEffect(() => {
@@ -349,14 +350,20 @@ export function ResultsPanel({
                       const index = supportsNdvi(result.sourceId) ? ndviDownloadHref(result.sourceId, result.itemId, geometry) : null;
                       return [href, index].filter((item): item is string => Boolean(item));
                     });
+                    setDownloadNote(null);
                     setDownloading(true);
-                    void downloadScenes(hrefs).finally(() => setDownloading(false));
+                    void downloadScenes(hrefs)
+                      .catch((error: unknown) => {
+                        setDownloadNote(error instanceof Error ? error.message : "That download is not available.");
+                      })
+                      .finally(() => setDownloading(false));
                   }}
                 >
                   {downloading ? <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" aria-hidden="true" /> : null}
                   {fill("Download selected ({n})", { n: scenes.filter((result) => checked.has(result.id)).length })}
                 </button>
               ) : null}
+              {downloadNote ? <p className="mb-1.5 text-center text-xs text-[#9f2d20]">{t(downloadNote)}</p> : null}
               <ul className="grid min-w-0 gap-0.5">
                 {scenes.map((result) => (
                   <li key={result.id}>
@@ -673,7 +680,7 @@ function Detail({
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <HlsBands itemId={result.itemId} areaHref={areaHref} fullHref={areaHref ? null : fullHref} />
           </div>
-        ) : result.sourceId === "sentinel-2" && areaHref ? null : (
+        ) : result.sourceId === "sentinel-2" && areaHref ? null : result.sourceId === "sentinel-1" && !areaHref ? null : (
           <AssetLinkButton href={areaHref ?? fullHref} />
         )}
         {supportsNdvi(result.sourceId) ? (
@@ -700,7 +707,7 @@ function AssetLinkButton({ href }: { href: string | null }) {
   if (!href) return null;
   return (
     <PreparedDownload href={href} className="flex h-11 items-center justify-center gap-2 rounded-full bg-blue px-3 text-sm font-medium text-white">
-      {t("Download")}
+      {t(href.includes("clip=1") ? "Download area" : "Download")}
     </PreparedDownload>
   );
 }

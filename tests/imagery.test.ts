@@ -18,7 +18,7 @@ import { platformClientAddress } from "@/lib/client-address";
 import { LOCATION_MAX_AGE_MS, LOCATION_TIMEOUT_MS, locationFailureMessage, requestDeviceLocation } from "@/lib/locate";
 import { fullFileHref, nativeTileZoom, sentinelCogTileUrl } from "@/lib/tiles";
 import { sceneAccountLink } from "@/lib/portals";
-import { mapFootprints, visibleScenes } from "@/lib/view-results";
+import { mapFootprints, orderedResults, visibleScenes } from "@/lib/view-results";
 
 const sf = boxAround(-122.4194, 37.7749, 8);
 
@@ -454,6 +454,35 @@ describe("catalog normalization", () => {
     expect(visibleScenes([unknown, coarse, sharp], "all", null, "oldest").map((item) => item.id)).toEqual(["a", "c", "b"]);
     expect(visibleScenes([unknown, coarse, sharp], "all", null, "newest").map((item) => item.id)).toEqual(["b", "c", "a"]);
     expect(visibleScenes([sharp], "paid", null, "newest")).toEqual([]);
+  });
+
+  it("sorts Landsat oldest so July 19 comes before August 20, and clearest by area cloud", () => {
+    const august = {
+      ...scene("aug", { resolutionMeters: 30, cloudCover: 4, acquiredAt: "2024-08-20T18:45:00.000Z" }),
+      sourceId: "landsat",
+      itemId: "LC08_L2SP_044034_20240820_02_T1",
+    };
+    const july = {
+      ...scene("jul", { resolutionMeters: 30, cloudCover: 80, acquiredAt: "2024-07-19T18:45:38.792Z" }),
+      sourceId: "landsat",
+      itemId: "LC08_L2SP_045034_20240719_02_T1",
+    };
+    const unlabeled = {
+      ...scene("old-id", { resolutionMeters: 30, cloudCover: 10, acquiredAt: "not-a-date" }),
+      sourceId: "landsat",
+      itemId: "LC09_L2SP_044034_20240719_02_T1",
+      acquiredAt: null,
+    };
+    expect(visibleScenes([august, july], "all", "landsat", "oldest").map((item) => item.itemId)).toEqual([
+      "LC08_L2SP_045034_20240719_02_T1",
+      "LC08_L2SP_044034_20240820_02_T1",
+    ]);
+    expect(orderedResults([august, unlabeled], "oldest").map((item) => item.itemId)[0]).toBe("LC09_L2SP_044034_20240719_02_T1");
+    const newerCloudy = { ...scene("newer", { resolutionMeters: 10, cloudCover: 1, acquiredAt: "2024-08-20T00:00:00Z" }), areaCloudCover: 50 };
+    const olderClear = { ...scene("older", { resolutionMeters: 10, cloudCover: 90, acquiredAt: "2024-07-19T00:00:00Z" }), areaCloudCover: 4 };
+    expect(orderedResults([newerCloudy, olderClear], "clearest").map((item) => item.id)).toEqual(["older", "newer"]);
+    expect(visibleScenes([newerCloudy, olderClear], "all", null, "clearest").map((item) => item.id)).toEqual(["older", "newer"]);
+    expect(orderedResults([newerCloudy, olderClear], "newest").map((item) => item.id)).toEqual(["newer", "older"]);
   });
 
   it("keeps a coordinate only when the footprint contains it, and a polygon only when it truly intersects", () => {
