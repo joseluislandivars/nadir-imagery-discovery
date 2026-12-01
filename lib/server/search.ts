@@ -6,12 +6,12 @@ import { AreaError, areaKm2, geometriesIntersect, geometryBBox, geometryContains
 import { eventToResult, eventsOverlapping, type MaxarEvent } from "@/lib/maxar";
 import { oamOriginalHref, oamRecordFromPayload, oamToResult, type OamRecord } from "@/lib/oam";
 import { planetaryCollection, stacItemToResult, type StacAsset, type StacFeature, type StacSourceProfile } from "@/lib/stac";
+import { capNote, cursorFromPage, sortDirection } from "@/lib/search-page";
 import type { AreaGeometry, BBox, ImageryResult, SearchRequest, SearchResponse, SourceStatus } from "@/lib/types";
 import { planetaryTileUrl, sentinel1FalseColorUrl, sentinel1PreviewUrl, sentinelCogTileUrl } from "@/lib/tiles";
 import { rtcStretch } from "@/lib/server/radar-stretch";
 import { matchAsset } from "@/lib/hls";
 import { HLS_UPSCALE_ASSETS, LANDSAT_UPSCALE_ASSETS, SEN2_UPSCALE_ASSETS } from "@/lib/upscale";
-import { cloudSearchCeiling } from "@/lib/format";
 import { isSafeItemId, resolvePublicHref } from "@/lib/urls";
 import { cachedItem, fetchJson, rememberItem, signPlanetaryComputer, signPlanetaryComputerMany, withUpstream } from "@/lib/server/runtime";
 
@@ -137,7 +137,7 @@ const PROFILES: Record<string, StacSourceProfile> = {
     cloudApplicable: false,
     skipDatetime: true,
     licenseName: "Copernicus license",
-    licenseUrl: "https://dataspace.copernicus.eu/",
+    licenseUrl: "https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf",
     licenseNote: "Free to use. Please attribute Copernicus.",
     coverageNote: "One-degree elevation tile. The date is the product date, not a satellite pass.",
     preview: "tiles",
@@ -159,7 +159,11 @@ const ENDPOINTS: Record<string, string> = {
   "copernicus-dem": PLANETARY_COMPUTER,
 };
 
-type StacPage = { features?: StacFeature[]; numberMatched?: number };
+type StacPage = {
+  features?: StacFeature[];
+  numberMatched?: number;
+  links?: { rel?: string; href?: string; body?: Record<string, unknown> | null }[];
+};
 
 export async function searchImagery(request: SearchRequest, signal?: AbortSignal): Promise<SearchResponse> {
   const sources = (request.sources?.length ? request.sources : SEARCHABLE_IDS).filter((id) =>
@@ -171,11 +175,27 @@ export async function searchImagery(request: SearchRequest, signal?: AbortSignal
       try {
         const hit = await withUpstream(() => searchSource(id, request, signal));
         const results = hit.results.filter((result) => footprintMatches(result, request));
+        const capped = hit.status.message?.startsWith("Showing the ") ?? false;
+        const shown = results.length;
+        const matched = hit.status.matched;
+        const message = filteredMessage(
+          capped && matched != null && shown < matched ? capNote(shown, matched) : hit.status.message,
+          shown,
+          request,
+        );
+        const more = Boolean(message?.startsWith("Showing the ")) && hit.status.more && (matched == null || shown < matched);
         return {
           id,
           ok: true as const,
           results,
-          status: { ...hit.status, returned: results.length, message: filteredMessage(hit.status.message, results.length, request) },
+          status: {
+            ...hit.status,
+            returned: shown,
+            message,
+            more,
+            token: more ? hit.status.token : null,
+            nextPage: more ? hit.status.nextPage : null,
+          },
         };
       } catch (error) {
         const status: SourceStatus = {
@@ -184,6 +204,9 @@ export async function searchImagery(request: SearchRequest, signal?: AbortSignal
           message: error instanceof Error ? error.message.replace(/https?:\/\/\S+/g, "[url]").slice(0, 220) : "This catalog failed.",
           matched: null,
           returned: 0,
+          more: false,
+          token: null,
+          nextPage: null,
         };
         return { id, ok: false as const, results: [] as ImageryResult[], status };
       }
@@ -332,6 +355,9 @@ async function searchSource(
     .map((feature) => stacItemToResult(profile, feature))
     .filter((result): result is ImageryResult => result != null);
   const matched = typeof page.numberMatched === "number" ? page.numberMatched : null;
+  const requestedPage = request.page ?? 1;
+  const cursor = cursorFromPage(page.links, results.length, matched, requestedPage);
+  const more = cursor.token != null || cursor.page != null;
   return {
     results,
     status: {
@@ -339,10 +365,10 @@ async function searchSource(
       status: "ok",
       matched,
       returned: results.length,
-      message:
-        matched != null && matched > results.length
-          ? `Showing the ${results.length} newest of ${matched.toLocaleString("en-US")}.`
-          : null,
+      more,
+      token: cursor.token,
+      nextPage: cursor.page,
+      message: matched != null && matched > results.length ? capNote(results.length, matched) : null,
     },
   };
 }
@@ -352,12 +378,11 @@ function stacBody(profile: StacSourceProfile, request: SearchRequest): Record<st
     collections: profile.collectionIds ?? [profile.collectionId],
     intersects: request.geometry,
     limit: 12,
-    sortby: [{ field: "properties.datetime", direction: "desc" }],
+    sortby: [{ field: "properties.datetime", direction: sortDirection(request.sort) }],
   };
+  if (request.token) body.token = request.token;
+  else if (request.page && request.page > 1) body.page = request.page;
   if (!profile.skipDatetime) body.datetime = `${request.from}T00:00:00Z/${request.to}T23:59:59Z`;
-  if (profile.cloudApplicable && request.cloudCoverMax != null && request.cloudCoverMax < 100) {
-    body.query = { "eo:cloud_cover": { lte: cloudSearchCeiling(request.cloudCoverMax) } };
-  }
   return body;
 }
 
@@ -432,6 +457,9 @@ async function searchOam(
       status: "ok",
       matched: payload.meta?.found ?? null,
       returned: results.length,
+      more: false,
+      token: null,
+      nextPage: null,
       message: results.length === 0 ? "No community uploads in this area and date range." : null,
     },
   };
@@ -446,6 +474,9 @@ function searchMaxar(request: SearchRequest): { results: ImageryResult[]; status
       status: "ok",
       matched: matches.length,
       returned: matches.length,
+      more: false,
+      token: null,
+      nextPage: null,
       message:
         matches.length === 0
           ? `No open-data events in these dates. The bundled event list was generated ${maxarGeneratedAt()}.`

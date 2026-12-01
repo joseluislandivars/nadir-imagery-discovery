@@ -21,7 +21,7 @@ export function useFill() {
 export function useDocumentLanguage() {
   const locale = useLocale();
   useEffect(() => {
-    document.documentElement.lang = locale === "es" ? "es" : "en";
+    document.documentElement.lang = locale === "pt" ? "pt-BR" : locale === "es" ? "es" : "en";
   }, [locale]);
 }
 
@@ -30,7 +30,7 @@ export function LanguageToggle({ className }: { className?: string }) {
   const t = useT();
   return (
     <div className={cn("flex h-7 shrink-0 items-center rounded-full bg-black/5 p-0.5 text-[11px] font-semibold", className)} role="group" aria-label={t("Language")}>
-      {(["en", "es"] as const).map((id) => (
+      {(["en", "es", "pt"] as const).map((id) => (
         <button
           key={id}
           type="button"

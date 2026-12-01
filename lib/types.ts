@@ -97,6 +97,10 @@ export type SourceStatus = {
   message: string | null;
   matched: number | null;
   returned: number;
+  /** Another page of this catalog is available. */
+  more: boolean;
+  token: string | null;
+  nextPage: number | null;
 };
 
 export type SearchResponse = {
@@ -115,6 +119,10 @@ export type SearchRequest = {
   match?: "point" | "polygon";
   /** Longitude, latitude. Set when match is point. */
   point?: [number, number];
+  sort?: ResultSort;
+  /** Continuation from the previous STAC page for one catalog. */
+  token?: string;
+  page?: number;
 };
 
 export type PlaceSuggestion = {
@@ -156,10 +164,11 @@ export type ShareState = {
   access: "all" | "free" | "paid" | null;
   item: string | null;
   basemap: "satellite" | "cloudless" | "streets" | "none" | null;
+  sort: ResultSort | null;
 };
 
 export type AccessFilter = "all" | "free" | "paid";
-export type ResultSort = "newest" | "sharpest" | "clearest";
+export type ResultSort = "newest" | "oldest" | "sharpest" | "clearest";
 
 export type SearchMatch = "area" | "point" | "polygon";
 export type BasemapId = "satellite" | "cloudless" | "streets" | "none";

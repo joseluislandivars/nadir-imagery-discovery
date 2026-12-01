@@ -139,6 +139,98 @@ export async function stackRtcImages(
   return { stream, totalBytes: plan.totalBytes };
 }
 
+export type RtcFrame = {
+  width: number;
+  height: number;
+  tilesX: number;
+  tilesY: number;
+  epsg: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  nodata: number;
+  radiometry: { scale?: number; offset?: number };
+  headerLength: number;
+};
+
+export async function rtcFrame(vv: GeoTIFFImage, vh: GeoTIFFImage): Promise<RtcFrame> {
+  const width = vv.getWidth();
+  const height = vv.getHeight();
+  if (vh.getWidth() !== width || vh.getHeight() !== height || width < 2 || height < 2) {
+    throw new AreaError("That download is not available.");
+  }
+  let extent: number[];
+  try {
+    extent = vv.getBoundingBox();
+  } catch {
+    throw new AreaError("That download is not available.");
+  }
+  const epsg = Number(vv.getGeoKeys()?.ProjectedCSTypeGeoKey || vv.getGeoKeys()?.GeographicTypeGeoKey || 0);
+  if (!epsg || extent.length < 4) throw new AreaError("That download is not available.");
+  const [minX, minY, maxX, maxY] = extent as [number, number, number, number];
+  const nodataValue = vv.getGDALNoData();
+  const nodata = nodataValue == null || !Number.isFinite(nodataValue) ? -32768 : nodataValue;
+  const radiometry = await bandRadiometry(vv);
+  const tilesX = Math.ceil(width / TILE);
+  const tilesY = Math.ceil(height / TILE);
+  const frame = { width, height, tilesX, tilesY, epsg, minX, minY, maxX, maxY, nodata, radiometry, headerLength: 0 };
+  frame.headerLength = planRtc(frame, new Uint32Array(tilesX * tilesY)).header.byteLength;
+  return frame;
+}
+
+export function planRtc(frame: RtcFrame, counts: ArrayLike<number>): { header: Uint8Array; totalBytes: number } {
+  return planTiledGeoTiff({
+    width: frame.width,
+    height: frame.height,
+    channels: 2,
+    kind: "float32",
+    originX: frame.minX,
+    originY: frame.maxY,
+    pixelX: (frame.maxX - frame.minX) / frame.width,
+    pixelY: (frame.maxY - frame.minY) / frame.height,
+    epsg: frame.epsg,
+    nodata: "nan",
+    tileWidth: TILE,
+    tileHeight: TILE,
+    tileByteCounts: Array.from(counts),
+    bands: [
+      { description: "VV", color: "Undefined", units: GAMMA0_UNITS, ...frame.radiometry },
+      { description: "VH", color: "Undefined", units: GAMMA0_UNITS, ...frame.radiometry },
+    ],
+  });
+}
+
+/** A short run of tiles read once per band, then compressed and dropped. Never the whole scene. */
+export async function compressRtcStrip(vv: GeoTIFFImage, vh: GeoTIFFImage, frame: RtcFrame, tileX: number, tileY: number, count: number): Promise<Buffer[]> {
+  const left = tileX * TILE;
+  const top = tileY * TILE;
+  const right = Math.min(frame.width, left + count * TILE);
+  const bottom = Math.min(frame.height, top + TILE);
+  const [vvValues, vhValues] = await Promise.all([
+    readWindow(vv, left, top, right, bottom, frame.nodata),
+    readWindow(vh, left, top, right, bottom, frame.nodata),
+  ]);
+  const cols = right - left;
+  const rows = bottom - top;
+  const tiles: Buffer[] = [];
+  for (let local = 0; local < count; local += 1) {
+    const samples = new Float32Array(TILE * TILE * 2);
+    samples.fill(Number.NaN);
+    const tileCols = Math.min(TILE, cols - local * TILE);
+    for (let row = 0; row < rows; row += 1) {
+      for (let col = 0; col < tileCols; col += 1) {
+        const source = row * cols + local * TILE + col;
+        const target = (row * TILE + col) * 2;
+        samples[target] = measured(vvValues[source], frame.nodata);
+        samples[target + 1] = measured(vhValues[source], frame.nodata);
+      }
+    }
+    tiles.push(deflateSync(encodeFloatPredictor(samples, TILE, TILE, 2)));
+  }
+  return tiles;
+}
+
 function measured(value: number | undefined, nodata: number): number {
   if (value == null || !Number.isFinite(value) || value === nodata) return Number.NaN;
   return value;

@@ -59,6 +59,8 @@ export function passesCloud(
   cloudMax: number,
   aoiClear: number | null | undefined,
 ): boolean {
+  if (!CLOUD_SOURCES.has(result.sourceId)) return true;
+  if (aoiClear === undefined) return true;
   const cloud = sceneCloudPercent(result, aoiClear);
   if (cloud == null) return true;
   return displayedCloudPercent(cloud) <= cloudMax;

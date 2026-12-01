@@ -1,4 +1,4 @@
-import { passesCloud } from "@/lib/analysis";
+import { passesCloud, sceneCloudPercent } from "@/lib/analysis";
 import type { AccessFilter, ImageryResult, ResultSort } from "@/lib/types";
 
 const CLOUD_LIMITED = new Set(["sentinel-2", "landsat", "hls"]);
@@ -22,13 +22,14 @@ export function visibleScenes(
   clearById?: Record<string, number | null | undefined>,
 ): ImageryResult[] {
   const scenes = sceneResults(results).filter((result) => {
-    if (!withinCloudLimit(result, cloudMax, clearById?.[result.id])) return false;
+    const aoiClear = clearById ? clearById[result.id] : null;
+    if (!withinCloudLimit(result, cloudMax, aoiClear)) return false;
     if (sourceId && result.sourceId !== sourceId) return false;
     if (access === "free") return result.priceKind === "free";
     if (access === "paid") return result.priceKind === "quote" || result.priceKind === "subscription";
     return true;
   });
-  return scenes.sort((a, b) => compareScenes(a, b, sort));
+  return scenes.sort((a, b) => compareScenes(a, b, sort, clearById));
 }
 
 /** Footprints stay off until asked. The selected scene can still outline. */
@@ -37,16 +38,25 @@ export function mapFootprints<T extends { selected: boolean }>(footprints: T[], 
   return footprints.filter((footprint) => footprint.selected);
 }
 
-function compareScenes(a: ImageryResult, b: ImageryResult, sort: ResultSort): number {
+function compareScenes(
+  a: ImageryResult,
+  b: ImageryResult,
+  sort: ResultSort,
+  clearById?: Record<string, number | null | undefined>,
+): number {
   if (sort === "sharpest") {
     const resolution = (a.resolutionMeters ?? Number.POSITIVE_INFINITY) - (b.resolutionMeters ?? Number.POSITIVE_INFINITY);
     if (resolution !== 0) return resolution;
   }
   if (sort === "clearest") {
-    const cloud = (a.cloudCover ?? 101) - (b.cloudCover ?? 101);
+    const cloud = cloudValue(a, clearById) - cloudValue(b, clearById);
     if (cloud !== 0) return cloud;
   }
   const aTime = a.acquiredAt ? Date.parse(a.acquiredAt) : 0;
   const bTime = b.acquiredAt ? Date.parse(b.acquiredAt) : 0;
-  return bTime - aTime;
+  return sort === "oldest" ? aTime - bTime : bTime - aTime;
+}
+
+function cloudValue(result: ImageryResult, clearById?: Record<string, number | null | undefined>): number {
+  return sceneCloudPercent(result, clearById?.[result.id]) ?? 101;
 }

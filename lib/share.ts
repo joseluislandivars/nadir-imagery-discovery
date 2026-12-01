@@ -1,5 +1,5 @@
 import { bboxPolygon, geometryBBox, isRectangle, validateAndCleanGeometry } from "@/lib/geo";
-import type { AreaGeometry, BBox, BasemapId, Position, SearchMatch, ShareState } from "@/lib/types";
+import type { AreaGeometry, BBox, BasemapId, Position, ResultSort, SearchMatch, ShareState } from "@/lib/types";
 
 const MAX_SHARE_LENGTH = 6_000;
 
@@ -16,6 +16,7 @@ export function writeShare(state: {
   basemap?: BasemapId | null;
   match?: SearchMatch | null;
   point?: [number, number] | null;
+  sort?: "newest" | "oldest" | "sharpest" | "clearest" | null;
 }): { path: string; geometrySimplified: boolean } {
   const params = new URLSearchParams();
   params.set("lat", round(state.lat, 5));
@@ -46,6 +47,7 @@ export function writeShare(state: {
   if (state.basemap && state.basemap !== "satellite") params.set("base", state.basemap);
   if (state.point) params.set("point", `${round(state.point[1], 5)},${round(state.point[0], 5)}`);
   if (state.match === "polygon") params.set("match", "polygon");
+  if (state.sort && state.sort !== "newest") params.set("sort", state.sort);
   return { path: `/?${params.toString()}`, geometrySimplified };
 }
 
@@ -89,6 +91,7 @@ export function readShare(search: string): ShareState | null {
     access: access === "free" || access === "paid" || access === "all" ? access : null,
     item: params.get("item"),
     basemap: basemap === "cloudless" || basemap === "streets" || basemap === "satellite" || basemap === "none" ? basemap : null,
+    sort: sortParam(params.get("sort")),
   };
 }
 
@@ -111,6 +114,11 @@ function decodeGeometry(value: string): AreaGeometry {
   );
   if (polygons.length === 1 && polygons[0]) return { type: "Polygon", coordinates: polygons[0] };
   return { type: "MultiPolygon", coordinates: polygons };
+}
+
+function sortParam(value: string | null): ResultSort | null {
+  if (value === "newest" || value === "oldest" || value === "sharpest" || value === "clearest") return value;
+  return null;
 }
 
 function parsePoint(value: string | null): [number, number] | null {

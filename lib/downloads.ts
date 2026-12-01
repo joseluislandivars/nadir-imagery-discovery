@@ -1,7 +1,35 @@
-import type { BBox } from "@/lib/types";
+import { geometryBBox } from "@/lib/geo";
+import { supportsNdvi } from "@/lib/ndvi";
+import { fullFileHref } from "@/lib/tiles";
+import type { AreaGeometry, BBox } from "@/lib/types";
 
 /** Catalogs whose full file is a COG Nadir can window to the search area. */
 export const CLIP_SOURCES = new Set(["sentinel-2", "sentinel-1", "hls", "landsat", "naip", "copernicus-dem"]);
+
+/** Default analysis file: reflectance or the band stack when that product exists, otherwise the main file. An area clips it. */
+export function analysisDownloadHref(
+  sourceId: string,
+  assets: { id: string; role: string; href: string | null; downloadPath: string | null }[],
+  geometry: AreaGeometry | null,
+): string | null {
+  const full = fullFileHref(assets);
+  if (!full) return null;
+  if (!geometry || !CLIP_SOURCES.has(sourceId)) return full;
+  const area = areaDownloadHref(full, geometryBBox(geometry));
+  if (!area) return full;
+  if (sourceId === "sentinel-2") return reflectanceHref(area, false, false);
+  return area;
+}
+
+export function ndviDownloadHref(sourceId: string, itemId: string, geometry: AreaGeometry | null): string | null {
+  if (!supportsNdvi(sourceId)) return null;
+  const params = new URLSearchParams({ source: sourceId, item: itemId, asset: "ndvi" });
+  if (geometry && CLIP_SOURCES.has(sourceId)) {
+    params.set("clip", "1");
+    params.set("bbox", geometryBBox(geometry).map((value) => value.toFixed(5)).join(","));
+  }
+  return `/api/download?${params.toString()}`;
+}
 
 export function areaDownloadHref(downloadPath: string, bbox: BBox): string | null {
   if (!downloadPath.startsWith("/api/")) return null;

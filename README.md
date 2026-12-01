@@ -79,9 +79,11 @@ To add a catalog later, add a server-side source next to the profiles in `lib/se
 
 ## Credit
 
-Developed by Jose Luis Landivar Scott, Texas A&M AgriLife Research.
+Developed by Jose Luis Landivar Scott.
 
-How to cite: Landivar Scott, Jose Luis. Nadir. Texas A&M AgriLife Research, 2026.
+Nadir is a personal project and is not affiliated with or endorsed by Texas A&M AgriLife Research.
+
+How to cite: Landivar Scott, Jose Luis. Nadir. 2026.
 
 ## License
 

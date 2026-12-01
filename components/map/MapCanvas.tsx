@@ -3,7 +3,7 @@
 import * as maplibregl from "maplibre-gl";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { useLocale } from "@/components/locale";
-import { translate } from "@/lib/i18n";
+import { translate, type Locale } from "@/lib/i18n";
 import { BASEMAPS } from "@/components/map/basemaps";
 import { styleKeepingCamera } from "@/lib/map-style";
 import { northeastCorner } from "@/lib/aoi-view";
@@ -165,8 +165,8 @@ export const MapCanvas = forwardRef<MapHandle, {
       attributionControl: false,
       maxZoom: 22,
     });
-    map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-left");
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 120, unit: "metric" }), "bottom-left");
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
     map.on("load", () => {
       readyRef.current = true;
       map.resize();
@@ -438,7 +438,7 @@ function syncOverlays(map: maplibregl.Map | null) {
   const language = localeRef.current;
   placeAoiClose(map, shown ? overlayRef.current.aoi : null, closeRef, () => onHideAoiRef.current(), language);
   placeMeasureLabel(map, overlayRef.current.measureAnchor, overlayRef.current.measureLabel, measureMarkerRef, () => onClearMeasureRef.current(), language);
-  placeLocationLabel(map, shown ? locationRef.current : null, shown ? locationLabelRef.current : null, markerRef, language);
+  placeLocationLabel(map, locationRef.current, locationLabelRef.current, markerRef, language);
   if (!map.isStyleLoaded()) {
     if (!pendingSync.get(map)) {
       pendingSync.set(map, true);
@@ -474,7 +474,7 @@ function syncOverlays(map: maplibregl.Map | null) {
     setGeoJSON(
       map,
       "location",
-      overlay.showAoi && locationRef.current
+      locationRef.current
         ? {
             type: "Feature",
             properties: {},
@@ -583,7 +583,7 @@ function placeAoiClose(
   aoi: AreaGeometry | null,
   markerRef: { current: maplibregl.Marker | null },
   onHide: () => void,
-  language: "en" | "es",
+  language: Locale,
 ) {
   if (!aoi) {
     markerRef.current?.remove();
@@ -624,7 +624,7 @@ function placeMeasureLabel(
   label: string | null,
   markerRef: { current: maplibregl.Marker | null },
   onClear: () => void,
-  language: "en" | "es",
+  language: Locale,
 ) {
   if (!point || !label) {
     markerRef.current?.remove();
@@ -664,7 +664,7 @@ function placeLocationLabel(
   point: [number, number] | null,
   label: string | null,
   markerRef: { current: maplibregl.Marker | null },
-  language: "en" | "es",
+  language: Locale,
 ) {
   if (!point || !label) {
     markerRef.current?.remove();
