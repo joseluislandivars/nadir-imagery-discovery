@@ -104,10 +104,10 @@ export const CATALOGS: Catalog[] = [
     id: "sentinel-1",
     label: "Sentinel-1",
     providerName: "ESA Copernicus",
-    sourceName: "Sentinel-1 Level-1 GRD",
+    sourceName: "Sentinel-1 RTC",
     short: "Radar that sees through clouds, day and night.",
     coverage: "Worldwide. This is radar backscatter, not a color photograph.",
-    resolution: "About 20 m in interferometric wide mode.",
+    resolution: "10 m terrain-corrected gamma0.",
     cost: "free",
     searchable: true,
     role: "search",
@@ -116,10 +116,10 @@ export const CATALOGS: Catalog[] = [
     color: "#BF5AF2",
     licenseSummary: "Free under the Copernicus Sentinel Data Legal Notice. Attribution is requested.",
     licenseUrl: "https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice",
-    limitations: "Ground-range detected products, not analysis-ready terrain-corrected backscatter.",
+    limitations: "Terrain-corrected gamma0. This is radar backscatter, not a color photograph.",
     modality: "Radar",
     preview: "Quicklook fitted to the scene bounding box.",
-    download: "Public measurement GeoTIFFs on AWS. A polarization file is often 0.5–1.5 GB.",
+    download: "10 m gamma0 GeoTIFFs from Planetary Computer. A polarization file is large.",
   },
   {
     id: "hls",
@@ -350,7 +350,7 @@ export function sourceSelection(enabled: readonly string[], all: readonly string
   return "some";
 }
 
-/** One line beside the source name. Sentinel-1 is the GRD resolution, about 20 m, not the 10 m pixel spacing. */
+/** One line beside the source name. Sentinel-1 RTC is the 10 m grid. */
 export const SOURCE_HINTS: Record<string, string> = {
   "copernicus-dem": "30 m global elevation model.",
   hls: "Harmonized Landsat-Sentinel, 30 m, 2-3 day revisit.",
@@ -358,7 +358,7 @@ export const SOURCE_HINTS: Record<string, string> = {
   "maxar-open": "Sub-meter imagery released for disaster events.",
   naip: "~0.6-1 m US aerial imagery, USDA.",
   aerial: "Community-shared drone and aerial imagery.",
-  "sentinel-1": "C-band radar, sees through clouds, 20 m.",
+  "sentinel-1": "C-band radar, sees through clouds, 10 m.",
   "sentinel-2": "10 m multispectral, ESA, 5-day revisit.",
 };
 

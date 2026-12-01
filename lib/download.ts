@@ -18,6 +18,7 @@ const DOWNLOAD_HOSTS = new Set([
   "naipeuwest.blob.core.windows.net",
   "hls2euwest.blob.core.windows.net",
   "elevationeuwest.blob.core.windows.net",
+  "sentinel1euwestrtc.blob.core.windows.net",
   "oin-hotosm.s3.amazonaws.com",
   "oin-hotosm.s3.us-east-1.amazonaws.com",
   "oin-hotosm-prod.s3.amazonaws.com",

@@ -18,6 +18,7 @@ const SIGNED_HOSTS = new Set([
   "naipeuwest.blob.core.windows.net",
   "hls2euwest.blob.core.windows.net",
   "elevationeuwest.blob.core.windows.net",
+  "sentinel1euwestrtc.blob.core.windows.net",
 ]);
 
 export function isSafeHttpsUrl(value: string): boolean {
@@ -68,7 +69,7 @@ export function isCatalogId(id: string): boolean {
 }
 
 export function isSafeAssetName(name: string): boolean {
-  return /^[a-z0-9_-]{1,40}$/.test(name);
+  return /^[A-Za-z0-9_-]{1,40}$/.test(name);
 }
 
 export function isOamTileRoot(root: string): boolean {

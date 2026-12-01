@@ -119,6 +119,21 @@ export async function fetchJson<T>(url: string, init: RequestInit & { timeoutMs?
   return (await response.json()) as T;
 }
 
+/** Sign the first asset and reuse its SAS on the rest, so a stack does not ask Planetary Computer once per band. */
+export async function signPlanetaryComputerMany(hrefs: string[], signal?: AbortSignal): Promise<string[]> {
+  const first = hrefs[0];
+  if (!first) return [];
+  const signed = await signPlanetaryComputer(first, signal);
+  const query = new URL(signed).search;
+  return hrefs.map((href, index) => {
+    if (index === 0) return signed;
+    const url = new URL(href);
+    url.search = query;
+    if (!isAllowedSignedUrl(url.href)) throw new Error("Planetary Computer did not return an allowed download link.");
+    return url.href;
+  });
+}
+
 export async function signPlanetaryComputer(href: string, signal?: AbortSignal): Promise<string> {
   const endpoint = `https://planetarycomputer.microsoft.com/api/sas/v1/sign?href=${encodeURIComponent(href)}`;
   const signed = await fetchJson<{ href?: string }>(endpoint, { signal, timeoutMs: 12_000 });

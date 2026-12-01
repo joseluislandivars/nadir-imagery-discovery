@@ -1,0 +1,72 @@
+import type { ColorName } from "@/lib/geotiff-write";
+
+export type ClipBand = {
+  asset: string;
+  description: string;
+  color: ColorName;
+  resample: "bilinear" | "nearest";
+  scale: number;
+  offset: number;
+};
+
+/** BOA offset is −0.1 once the processing baseline reaches 04.00. */
+export function boaOffset(baseline: unknown): number {
+  const text = typeof baseline === "number" ? String(baseline) : typeof baseline === "string" ? baseline : "";
+  const value = Number.parseFloat(text);
+  return Number.isFinite(value) && value >= 4 ? -0.1 : 0;
+}
+
+/** Output order is B4, B3, B2, B8, then the optional 20 m bands and SCL. */
+export function s2ReflectanceBands(edges: boolean, scl: boolean, offset: number): ClipBand[] {
+  const spectral = (asset: string, description: string, color: ColorName): ClipBand => ({
+    asset,
+    description,
+    color,
+    resample: "bilinear",
+    scale: 0.0001,
+    offset,
+  });
+  const bands = [
+    spectral("red", "B4", "Red"),
+    spectral("green", "B3", "Green"),
+    spectral("blue", "B2", "Blue"),
+    spectral("nir", "B8", "Undefined"),
+  ];
+  if (edges) {
+    bands.push(
+      spectral("rededge1", "B5", "Undefined"),
+      spectral("rededge2", "B6", "Undefined"),
+      spectral("rededge3", "B7", "Undefined"),
+      spectral("nir08", "B8A", "Undefined"),
+      spectral("swir16", "B11", "Undefined"),
+      spectral("swir22", "B12", "Undefined"),
+    );
+  }
+  if (scl) {
+    bands.push({ asset: "scl", description: "SCL", color: "Undefined", resample: "nearest", scale: 1, offset: 0 });
+  }
+  return bands;
+}
+
+export function hlsAreaBands(itemId: string): ClipBand[] {
+  const nir = itemId.startsWith("HLS.L30.") ? "B05" : "B08";
+  return [
+    hls("B04", "Red", "Red"),
+    hls("B03", "Green", "Green"),
+    hls("B02", "Blue", "Blue"),
+    hls(nir, "NIR", "Undefined"),
+  ];
+}
+
+export function landsatAreaBands(): ClipBand[] {
+  return [
+    { asset: "red", description: "Red", color: "Red", resample: "bilinear", scale: 0.0000275, offset: -0.2 },
+    { asset: "green", description: "Green", color: "Green", resample: "bilinear", scale: 0.0000275, offset: -0.2 },
+    { asset: "blue", description: "Blue", color: "Blue", resample: "bilinear", scale: 0.0000275, offset: -0.2 },
+    { asset: "nir08", description: "NIR", color: "Undefined", resample: "bilinear", scale: 0.0000275, offset: -0.2 },
+  ];
+}
+
+function hls(asset: string, description: string, color: ColorName): ClipBand {
+  return { asset, description, color, resample: "bilinear", scale: 0.0001, offset: 0 };
+}

@@ -1,3 +1,4 @@
+import { parseClipBBox } from "@/lib/downloads";
 import { AreaError } from "@/lib/geo";
 import { allow, clientKey, jsonError, proxyImage } from "@/lib/server/runtime";
 import { tileUpstream } from "@/lib/server/search";
@@ -23,7 +24,7 @@ export async function GET(request: Request) {
   if (root && !isOamTileRoot(root)) return jsonError("That aerial tile path is not valid.", 400);
   if (ext && !/^(png|jpe?g|webp)$/.test(ext)) return jsonError("That aerial tile type is not valid.", 400);
   try {
-    const upstream = await tileUpstream(source, item, root, tile.z, tile.x, tile.y, request.signal, ext);
+    const upstream = await tileUpstream(source, item, root, tile.z, tile.x, tile.y, request.signal, ext, parseClipBBox(url.searchParams.get("bbox")));
     const image = await proxyImage(upstream, 2_000_000, request.signal);
     if (image.ok || image.status === 400) return image;
     return emptyTile();

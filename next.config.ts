@@ -1,14 +1,17 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["onnxruntime-node"],
+  serverExternalPackages: ["onnxruntime-node", "gdal-async"],
   outputFileTracingIncludes: {
     "/api/imagery/upscale": [
       "./models/**/*",
       "./node_modules/onnxruntime-node/bin/napi-v6/linux/x64/onnxruntime_binding.node",
       "./node_modules/onnxruntime-node/bin/napi-v6/linux/x64/libonnxruntime.so.1",
       "./node_modules/onnxruntime-node/bin/napi-v6/linux/x64/libonnxruntime_providers_shared.so",
+      "./node_modules/gdal-async/lib/binding/node-v127-linux-x64/gdal.node",
     ],
+    "/api/imagery/download": ["./node_modules/gdal-async/lib/binding/node-v127-linux-x64/gdal.node"],
+    "/api/download": ["./node_modules/gdal-async/lib/binding/node-v127-linux-x64/gdal.node"],
   },
   cacheComponents: true,
   partialPrefetching: true,

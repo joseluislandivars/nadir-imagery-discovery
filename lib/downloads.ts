@@ -11,6 +11,16 @@ export function areaDownloadHref(downloadPath: string, bbox: BBox): string | nul
   return `${url.pathname}?${url.searchParams.toString()}`;
 }
 
+export function reflectanceHref(areaHref: string, edges: boolean, scl: boolean): string {
+  const url = new URL(areaHref, "https://nadir.local");
+  url.searchParams.set("product", "reflectance");
+  if (edges) url.searchParams.set("edges", "1");
+  else url.searchParams.delete("edges");
+  if (scl) url.searchParams.set("scl", "1");
+  else url.searchParams.delete("scl");
+  return `${url.pathname}?${url.searchParams.toString()}`;
+}
+
 export function parseClipBBox(value: string | null): BBox | null {
   if (!value) return null;
   const parts = value.split(",").map(Number);

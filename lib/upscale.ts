@@ -1,8 +1,15 @@
+import { VISUAL_NOTE } from "@/lib/visual";
+
 export const UPSCALE_SCALE = 4;
 export const UPSCALE_TILE = 128;
 export const UPSCALE_OVERLAP = 16;
 /** Source pixels on a side. 192 keeps the run to four model tiles on CPU. */
 export const UPSCALE_MAX_EDGE = 192;
+/** Source pixels of context around an AOI so the model is not sampled on a hard edge. */
+export const UPSCALE_PAD = 16;
+export const UPSCALE_SOURCE_IDS = new Set(["sentinel-2", "hls", "landsat"]);
+/** SEN2SR input order is B2, B3, B4, B5, B6, B7, B8, B8A, B11, B12. Output is B4, B3, B2, B8, then the rest. */
+export const SEN2_OUTPUT_INDEX = [2, 1, 0, 6, 3, 4, 5, 7, 8, 9] as const;
 
 /** True when an area would be wider than the upscale window on either side. */
 export function aoiExceedsUpscale(bbox: [number, number, number, number] | null, resolutionMeters: number | null, maxEdge = UPSCALE_MAX_EDGE): boolean {
@@ -70,12 +77,61 @@ export function upscaleModelFor(sourceId: string): UpscaleModel | null {
 }
 
 export function upscaleBandNames(model: UpscaleModel): string[] {
-  if (model.id === "sen2sr") return ["B2", "B3", "B4", "B5", "B6", "B7", "B8", "B8A", "B11", "B12"];
+  if (model.id === "sen2sr") return ["B4", "B3", "B2", "B8", "B5", "B6", "B7", "B8A", "B11", "B12"];
   return ["R", "G", "B"];
 }
 
 export function upscaleDescription(model: UpscaleModel, source: string): string {
-  return `model=${model.name};version=${model.version};scale=${UPSCALE_SCALE};source=${source};bands=${upscaleBandNames(model).join(",")}`;
+  const note = model.id === "satlas" ? `;${VISUAL_NOTE}` : "";
+  return `model=${model.name};version=${model.version};scale=${UPSCALE_SCALE};source=${source};bands=${upscaleBandNames(model).join(",")}${note}`;
+}
+
+export function reflectPadPlanar(planar: Float32Array, width: number, height: number, channels: number, pad: number): Float32Array {
+  const outWidth = width + pad * 2;
+  const outHeight = height + pad * 2;
+  const out = new Float32Array(channels * outWidth * outHeight);
+  for (let channel = 0; channel < channels; channel += 1) {
+    for (let y = 0; y < outHeight; y += 1) {
+      const sourceY = reflectIndex(y - pad, height);
+      for (let x = 0; x < outWidth; x += 1) {
+        const sourceX = reflectIndex(x - pad, width);
+        out[(channel * outHeight + y) * outWidth + x] = planar[(channel * height + sourceY) * width + sourceX] ?? 0;
+      }
+    }
+  }
+  return out;
+}
+
+export function cropPlanar(
+  planar: Float32Array,
+  width: number,
+  height: number,
+  channels: number,
+  margin: number,
+): { planar: Float32Array; width: number; height: number } {
+  const outWidth = width - margin * 2;
+  const outHeight = height - margin * 2;
+  if (outWidth < 1 || outHeight < 1) return { planar, width, height };
+  const out = new Float32Array(channels * outWidth * outHeight);
+  for (let channel = 0; channel < channels; channel += 1) {
+    for (let y = 0; y < outHeight; y += 1) {
+      const start = (channel * height + y + margin) * width + margin;
+      out.set(planar.subarray(start, start + outWidth), (channel * outHeight + y) * outWidth);
+    }
+  }
+  return { planar: out, width: outWidth, height: outHeight };
+}
+
+export function reorderPlanar(planar: Float32Array, width: number, height: number, order: readonly number[]): Float32Array {
+  const plane = width * height;
+  const out = new Float32Array(order.length * plane);
+  order.forEach((source, target) => out.set(planar.subarray(source * plane, (source + 1) * plane), target * plane));
+  return out;
+}
+
+/** Satlas emits a display stretch about 10× reflectance. Divide it back. */
+export function invertDisplayStretch(samples: Float32Array, factor = 10): void {
+  for (let index = 0; index < samples.length; index += 1) samples[index] = (samples[index] ?? 0) / factor;
 }
 
 export function upscaleCitation(model: UpscaleModel): string {
