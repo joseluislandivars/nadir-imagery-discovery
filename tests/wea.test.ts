@@ -8,6 +8,7 @@ import {
   hoursInRange,
   compareDays,
   lastCompletePrefix,
+  nextEarthdataUrl,
   nldasCell,
   parseNldasAscii,
   relativeHumidity,
@@ -108,6 +109,11 @@ describe("wea file", () => {
     expect(nldasLand(-23.55, -46.63)).toBe(false);
     expect(nldasLand(25.5, -90)).toBe(false);
     expect(nldasLand(44, -87)).toBe(false);
+    expect(nldasLand(37.76919, -122.48234)).toBe(true);
+    expect(nextEarthdataUrl("https://opendap.earthdata.nasa.gov/collections/x", "/login/urs")).toBe("https://opendap.earthdata.nasa.gov/login/urs");
+    expect(nextEarthdataUrl("https://opendap.earthdata.nasa.gov/login/urs", "https://urs.earthdata.nasa.gov/oauth/authorize?client_id=abc")).toContain("urs.earthdata.nasa.gov");
+    expect(nextEarthdataUrl("https://opendap.earthdata.nasa.gov/login/urs", "https://evil.example/steal")).toBeNull();
+    expect(nextEarthdataUrl("https://opendap.earthdata.nasa.gov/login/urs", "http://urs.earthdata.nasa.gov/oauth/authorize")).toBeNull();
     const january = { year: 2026, month: 1, day: 1 };
     const through = awaitLast({
       start: january,

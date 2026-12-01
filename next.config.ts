@@ -10,7 +10,7 @@ const heavyNativeExcludes = [
 ];
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["onnxruntime-node", "h5wasm"],
+  serverExternalPackages: ["onnxruntime-node", "h5wasm", "undici"],
   outputFileTracingExcludes: {
     "*": heavyNativeExcludes,
   },

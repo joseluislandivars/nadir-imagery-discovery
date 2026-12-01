@@ -158,9 +158,9 @@ export function ResultsPanel({
 
   return (
     <aside className="results-sheet glass pointer-events-auto flex min-w-0 flex-col overflow-x-hidden overflow-y-hidden rounded-3xl">
-      <header className="flex items-center gap-2 px-3 pt-3 pb-2">
+      <header className="flex items-center gap-1 px-2 pt-2 pb-1">
         {mode === "results" && selected ? (
-          <button type="button" className="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-black/5" onClick={() => onSelect(null)} aria-label={t("Back to results")}>
+          <button type="button" className="grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-black/5" onClick={() => onSelect(null)} aria-label={t("Back to results")}>
             <ChevronLeft className="h-4 w-4" />
           </button>
         ) : null}
@@ -176,11 +176,11 @@ export function ResultsPanel({
                 : areaLabel ? t(areaLabel) : t("Public catalogs for this area")}
           </p>
         </div>
-        <button type="button" className="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-black/5" onClick={onClose} aria-label={t("Close panel")}>
+        <button type="button" className="grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-black/5" onClick={onClose} aria-label={t("Close panel")}>
           <X className="h-4 w-4" />
         </button>
       </header>
-      <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         {mode === "favorites" ? (
           <FavoritesList favorites={favorites} onRestore={onRestoreFavorite} onRemove={onRemoveFavorite} />
         ) : selected ? (
@@ -205,29 +205,29 @@ export function ResultsPanel({
                   type="button"
                   role="radio"
                   aria-checked={access === value}
-                  className={cn("h-11 rounded-full", access === value && "bg-white shadow-sm")}
+                  className={cn("h-8 rounded-full text-sm", access === value && "bg-white shadow-sm")}
                   onClick={() => onAccess(value)}
                 >
                   {t(value === "all" ? "All" : value === "free" ? "Free" : "Paid")}
                 </button>
               ))}
             </div>
-            <div className="mt-3 flex flex-wrap gap-1">
+            <div className="mt-2 flex flex-wrap gap-1">
               {DATE_PRESETS.map((preset) => (
                 <Preset key={preset.label} label={t(preset.label)} pressed={activeDatePreset(dates) === preset.label} onClick={() => onDates(presetRange(preset))} />
               ))}
             </div>
-            <div className="mt-2 grid grid-cols-2 gap-2">
-              <label className="text-xs text-muted">
+            <div className="mt-1.5 grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-1.5">
+              <label className="min-w-0 text-xs text-muted">
                 {t("From")}
-                <input type="date" value={draftDates.from} max={draftDates.to} onChange={(event) => { if (event.target.value) editDates({ ...draftDates, from: event.target.value }); }} className="mt-1 h-11 w-full rounded-xl border border-black/10 bg-white px-2 text-sm text-ink" />
+                <input type="date" value={draftDates.from} max={draftDates.to} onChange={(event) => { if (event.target.value) editDates({ ...draftDates, from: event.target.value }); }} className="mt-0.5 h-8 w-full min-w-0 max-w-full rounded-lg border border-black/10 bg-white px-1.5 text-xs text-ink" />
               </label>
-              <label className="text-xs text-muted">
+              <label className="min-w-0 text-xs text-muted">
                 {t("To")}
-                <input type="date" value={draftDates.to} min={draftDates.from} onChange={(event) => { if (event.target.value) editDates({ ...draftDates, to: event.target.value }); }} className="mt-1 h-11 w-full rounded-xl border border-black/10 bg-white px-2 text-sm text-ink" />
+                <input type="date" value={draftDates.to} min={draftDates.from} onChange={(event) => { if (event.target.value) editDates({ ...draftDates, to: event.target.value }); }} className="mt-0.5 h-8 w-full min-w-0 max-w-full rounded-lg border border-black/10 bg-white px-1.5 text-xs text-ink" />
               </label>
             </div>
-            <label className={cn("mt-3 block text-xs tabular-nums text-muted", cloudOff && "pointer-events-none opacity-40")}>
+            <label className={cn("mt-2 block text-xs tabular-nums text-muted", cloudOff && "pointer-events-none opacity-40")}>
               {fill("Cloud cover up to {n}%", { n: cloud })}
               <Slider
                 thumbLabel={t("Maximum cloud cover")}
@@ -238,25 +238,25 @@ export function ResultsPanel({
                 disabled={cloudOff}
                 onValueChange={(value) => onCloud(value[0] ?? cloud, false)}
                 onValueCommit={(value) => onCloud(value[0] ?? cloud, true)}
-                className="mt-2"
+                className="mt-1"
               />
             </label>
-            <div className="mt-3 flex flex-wrap items-end gap-2">
+            <div className="mt-2 flex min-w-0 flex-wrap items-end gap-2">
               <label className="min-w-0 flex-1 text-xs text-muted">
                 {t("Sort")}
-                <select value={sort} onChange={(event) => onSort(event.target.value as ResultSort)} className="mt-1 h-11 w-full rounded-full border border-black/10 bg-white px-3 text-sm text-ink">
+                <select value={sort} onChange={(event) => onSort(event.target.value as ResultSort)} className="mt-0.5 h-8 w-full min-w-0 rounded-full border border-black/10 bg-white px-2 text-xs text-ink">
                   <option value="newest">{t("Newest")}</option>
                   <option value="oldest">{t("Oldest")}</option>
                   <option value="sharpest">{t("Finest resolution")}</option>
                   <option value="clearest">{t("Least cloudy")}</option>
                 </select>
               </label>
-              <button type="button" className="inline-flex h-11 shrink-0 items-center text-xs font-medium text-blue" onClick={onSaveArea} disabled={!center}>
+              <button type="button" className="inline-flex h-8 shrink-0 items-center text-xs font-medium text-blue" onClick={onSaveArea} disabled={!center}>
                 {areaSaved ? t("Area saved") : t("Save area")}
               </button>
             </div>
-            <div className="mt-3">
-              <div className="mb-1 flex items-center justify-between">
+            <div className="mt-2">
+              <div className="mb-0.5 flex items-center justify-between">
                 <p className="text-xs font-medium text-muted">{t("Sources")}</p>
                 <button
                   type="button"
@@ -277,13 +277,13 @@ export function ResultsPanel({
                   return (
                     <div
                       key={catalog.id}
-                      className={cn("flex h-10 items-center rounded-lg pr-0.5 pl-2 md:h-[34px]", sourceFocus === catalog.id && "bg-black/5")}
+                      className={cn("flex h-8 min-w-0 items-center rounded-lg pr-0.5 pl-1.5", sourceFocus === catalog.id && "bg-black/5")}
                     >
-                      <div className="flex h-10 min-w-0 flex-1 items-center md:h-[34px]">
+                      <div className="flex h-8 min-w-0 flex-1 items-center">
                         <button
                           type="button"
                           onClick={() => onSourceFocus(sourceFocus === catalog.id ? null : catalog.id)}
-                          className="flex h-10 min-w-0 shrink items-center gap-2 overflow-hidden text-left md:h-[34px]"
+                          className="flex h-8 min-w-0 shrink items-center gap-1.5 overflow-hidden text-left"
                         >
                           <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: catalog.color, opacity: enabled ? 1 : 0.3 }} />
                           <span className="truncate text-[13px] font-medium leading-none">{catalog.label}</span>
@@ -296,7 +296,7 @@ export function ResultsPanel({
                         role="checkbox"
                         aria-checked={enabled}
                         aria-label={fill("Search {name}", { name: catalog.label })}
-                        className="grid h-10 w-10 shrink-0 place-items-center md:h-[34px] md:w-8"
+                        className="grid h-8 w-8 shrink-0 place-items-center"
                         onClick={() => onToggleSource(catalog.id)}
                       >
                         <span className={cn("grid h-4 w-4 place-items-center rounded border text-[10px] leading-none", enabled ? "border-blue bg-blue text-white" : "border-black/20")}>{enabled ? "✓" : ""}</span>
@@ -328,7 +328,7 @@ export function ResultsPanel({
                 </div>
               ))}
             </div>
-            <div className="mt-3">
+            <div className="mt-2 min-w-0">
               {status === "loading" ? <Skeleton /> : null}
               {status === "error" && error ? <p className="rounded-xl bg-[#fff4f2] px-3 py-2 text-sm text-[#9f2d20]">{t(error)}</p> : null}
               {status !== "loading" && !error && access !== "paid" && scenes.length === 0 ? (
@@ -341,7 +341,7 @@ export function ResultsPanel({
                   type="button"
                   disabled={downloading}
                   aria-busy={downloading}
-                  className="mb-2 inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-blue px-3 text-sm font-medium text-white disabled:opacity-60"
+                  className="mb-1.5 inline-flex h-8 w-full items-center justify-center gap-2 rounded-full bg-blue px-3 text-sm font-medium text-white disabled:opacity-60"
                   onClick={() => {
                     const hrefs = scenes.flatMap((result) => {
                       if (!checked.has(result.id)) return [];
@@ -357,7 +357,7 @@ export function ResultsPanel({
                   {fill("Download selected ({n})", { n: scenes.filter((result) => checked.has(result.id)).length })}
                 </button>
               ) : null}
-              <ul className="grid gap-1">
+              <ul className="grid min-w-0 gap-0.5">
                 {scenes.map((result) => (
                   <li key={result.id}>
                     <SceneRow
@@ -386,7 +386,7 @@ export function ResultsPanel({
               {quoteCards.length > 0 ? (
                 <HandoffGroup title={t("Quotes")} cards={quoteCards} shownId={selectedId} onSelect={onSelect} onInspect={onInspect} />
               ) : null}
-              <button type="button" className="mt-3 text-xs font-medium text-blue" onClick={onOpenSources}>
+              <button type="button" className="mt-2 text-xs font-medium text-blue" onClick={onOpenSources}>
                 {t("About")}
               </button>
             </div>
@@ -425,7 +425,7 @@ function SourceHint({ text }: { text: string }) {
         <button
           type="button"
           aria-label={text}
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted md:h-[34px] md:w-7"
+          className="grid h-8 w-7 shrink-0 place-items-center rounded-full text-muted"
           onMouseEnter={() => setOpen(true)}
           onMouseLeave={closeIfUnpinned}
           onFocus={() => setOpen(true)}
@@ -482,7 +482,7 @@ function SceneRow({
 }) {
   const t = useT();
   const locale = useLocale();
-  const className = cn("flex w-full min-w-0 items-center gap-1 overflow-hidden rounded-2xl px-1 py-2 text-left hover:bg-black/5", current && "bg-black/[0.06] ring-1 ring-inset ring-black/15");
+  const className = cn("flex w-full min-w-0 max-w-full items-center gap-0.5 overflow-hidden rounded-xl px-0.5 py-1 text-left hover:bg-black/5", current && "bg-black/[0.06] ring-1 ring-inset ring-black/15");
   const quoteHref = result.priceKind === "quote" ? result.externalUrl : null;
   const pair = shownCloudPair(result, aoiCloud);
   const pairLabel = pair ? `${t("Cloud over your area")} ${t(pair.area)} · ${t("Cloud (whole tile)")} ${t(pair.tile)}` : null;
@@ -495,22 +495,22 @@ function SceneRow({
           role="checkbox"
           aria-checked={checked}
           aria-label={pairLabel ? `${shownSceneLine(result, locale, cloud, aoiCloud)}. ${pairLabel}` : shownSceneLine(result, locale, cloud, aoiCloud)}
-          className="grid h-11 w-11 shrink-0 place-items-center"
+          className="grid h-8 w-8 shrink-0 place-items-center"
           onClick={onToggle}
         >
           <span className={cn("grid h-4 w-4 place-items-center rounded border text-[10px] leading-none", checked ? "border-blue bg-blue text-white" : "border-black/20")}>{checked ? "✓" : ""}</span>
         </button>
       ) : null}
       {quoteHref ? (
-        <a href={quoteHref} target="_blank" rel="noreferrer" aria-current={current ? "true" : undefined} onClick={onSelect} className="flex min-w-0 flex-1 gap-3">
+        <a href={quoteHref} target="_blank" rel="noreferrer" aria-current={current ? "true" : undefined} onClick={onSelect} className="flex w-0 min-w-0 flex-1 gap-2 overflow-hidden">
           {body}
         </a>
       ) : (
-        <button type="button" aria-current={current ? "true" : undefined} onClick={onSelect} className="flex min-w-0 flex-1 gap-3 text-left">
+        <button type="button" aria-current={current ? "true" : undefined} onClick={onSelect} className="flex w-0 min-w-0 flex-1 gap-2 overflow-hidden text-left">
           {body}
         </button>
       )}
-      <button type="button" aria-label={t("Scene details")} className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted hover:bg-black/5" onClick={onInspect}>
+      <button type="button" aria-label={t("Scene details")} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted hover:bg-black/5" onClick={onInspect}>
         <Info className="h-4 w-4" aria-hidden />
       </button>
     </div>
@@ -522,7 +522,7 @@ function SceneRowBody({ result, cloud, aoiCloud, pairLabel }: { result: ImageryR
   const locale = useLocale();
   return (
     <>
-      <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#1c1c1e] px-1 text-center text-[10px] text-white/70">
+      <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-lg bg-[#1c1c1e] px-0.5 text-center text-[10px] text-white/70">
         {result.cardImage ? (
           // Provider thumbnails are remote and often short-lived. next/image would require a host allowlist.
           // eslint-disable-next-line @next/next/no-img-element
@@ -748,9 +748,9 @@ function HandoffGroup({
   onInspect: (id: string) => void;
 }) {
   return (
-    <div className="mt-4">
+    <div className="mt-2 min-w-0">
       <p className="text-xs font-medium text-muted">{title}</p>
-      <ul className="mt-2 grid gap-1">
+      <ul className="mt-1 grid min-w-0 gap-0.5">
         {cards.map((result) => (
           <li key={result.id}>
             <SceneRow
@@ -769,7 +769,7 @@ function HandoffGroup({
 
 function Preset({ label, pressed, onClick }: { label: string; pressed: boolean; onClick: () => void }) {
   return (
-    <button type="button" aria-pressed={pressed} onClick={onClick} className={cn("inline-flex h-11 items-center rounded-full px-3 text-sm", pressed ? "bg-white shadow-sm" : "bg-black/5")}>
+    <button type="button" aria-pressed={pressed} onClick={onClick} className={cn("inline-flex h-7 items-center rounded-full px-2 text-xs", pressed ? "bg-white shadow-sm" : "bg-black/5")}>
       {label}
     </button>
   );
@@ -780,7 +780,7 @@ function SelectAll({ enabledSources, onSetAllSources }: { enabledSources: string
   const state = sourceSelection(enabledSources, SEARCHABLE_IDS);
   const checked = state === "all";
   return (
-    <div className="flex h-10 items-center rounded-lg pr-0.5 pl-2 md:h-[34px]">
+    <div className="flex h-8 min-w-0 items-center rounded-lg pr-0.5 pl-1.5">
       <span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-none">{t("Select all")}</span>
       <span className="w-11 shrink-0" />
       <button
@@ -788,7 +788,7 @@ function SelectAll({ enabledSources, onSetAllSources }: { enabledSources: string
         role="checkbox"
         aria-checked={state === "some" ? "mixed" : checked}
         aria-label={t("Select all")}
-        className="grid h-10 w-10 shrink-0 place-items-center md:h-[34px] md:w-8"
+        className="grid h-8 w-8 shrink-0 place-items-center"
         onClick={() => onSetAllSources(!checked)}
       >
         <span className={cn("grid h-4 w-4 place-items-center rounded border text-[10px] leading-none", state === "none" ? "border-black/20" : "border-blue bg-blue text-white")}>{checked ? "✓" : state === "some" ? "–" : ""}</span>
@@ -801,7 +801,7 @@ function Skeleton() {
   return (
     <div className="grid gap-2" aria-hidden>
       {Array.from({ length: 4 }, (_, index) => (
-        <div key={index} className="h-16 animate-pulse rounded-2xl bg-black/5" />
+        <div key={index} className="h-12 animate-pulse rounded-xl bg-black/5" />
       ))}
     </div>
   );

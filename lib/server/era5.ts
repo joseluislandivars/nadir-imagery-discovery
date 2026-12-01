@@ -14,6 +14,7 @@ import {
   type Era5Hour,
 } from "@/lib/era5";
 import { readEra5Netcdf } from "@/lib/era5-nc";
+import { readSecret } from "@/lib/server/secrets";
 import { addCalendarDays, compareDays, utcHoursOnChicagoDate, weatherFilename, type CalendarDay } from "@/lib/wea";
 
 const USER_AGENT = "Nadir/1.0 (satellite imagery discovery)";
@@ -63,9 +64,7 @@ export async function era5WeatherFile(lat: number, lon: number, signal: AbortSig
 }
 
 function cdsToken(): string | null {
-  const value = process.env.CDS_API_KEY;
-  if (typeof value !== "string") return null;
-  const token = value.trim();
+  const token = readSecret("CDS_API_KEY");
   if (!token) return null;
   const legacy = /^(\d+):(.+)$/.exec(token);
   const personal = legacy?.[2]?.trim();

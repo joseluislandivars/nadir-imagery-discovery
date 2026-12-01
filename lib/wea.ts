@@ -263,6 +263,21 @@ export async function lastCompletePrefix(
   return best;
 }
 
+/** Next hop for an Earthdata login redirect, or null when the target is not that service. */
+export function nextEarthdataUrl(current: string, location: string | null): string | null {
+  if (!location) return null;
+  let next: URL;
+  try {
+    next = new URL(location, current);
+  } catch {
+    return null;
+  }
+  if (next.protocol !== "https:" || next.username || next.password) return null;
+  const host = next.hostname.toLowerCase();
+  if (host !== "earthdata.nasa.gov" && !host.endsWith(".earthdata.nasa.gov")) return null;
+  return next.toString();
+}
+
 function roundGrid(value: number): number {
   return Math.round(value * 1e6) / 1e6;
 }

@@ -1,8 +1,10 @@
 import "server-only";
 
+import { Agent } from "undici";
 import { AreaError } from "@/lib/geo";
 import { nldasLand } from "@/lib/nldas-land";
 import { era5WeatherFile } from "@/lib/server/era5";
+import { readSecret } from "@/lib/server/secrets";
 import {
   addCalendarDays,
   aggregateDay,
@@ -20,11 +22,13 @@ import {
   type NldasCell,
   utcHoursOnChicagoDate,
   utcHoursThrough,
+  nextEarthdataUrl,
   weatherFilename,
   weatherSpan,
 } from "@/lib/wea";
 
 const USER_AGENT = "Nadir/1.0 (satellite imagery discovery)";
+const earthdataAgent = new Agent({ connections: 48, pipelining: 1, keepAliveTimeout: 20_000 });
 const COLLECTION = "C2033151148-GES_DISC";
 const VARIABLES = ["Tair", "Qair", "PSurf", "Wind_E", "Wind_N", "Rainf", "SWdown"] as const;
 const FILE_TTL_MS = 6 * 60 * 60 * 1000;
@@ -57,7 +61,7 @@ export async function weatherFile(lat: number, lon: number, signal: AbortSignal)
   const firstHour = missing[0];
   if (firstHour != null) {
     await readHour(token, cell, firstHour, signal);
-    await mapPool(missing.slice(1), 16, (ms) => readHour(token, cell, ms, signal));
+    await mapPool(missing.slice(1), 48, (ms) => readHour(token, cell, ms, signal));
   }
   const days: DayWeather[] = [];
   for (let day = span.start; compareDays(day, end) <= 0; day = addCalendarDays(day, 1)) {
@@ -77,10 +81,7 @@ export async function weatherFile(lat: number, lon: number, signal: AbortSignal)
 }
 
 function earthdataToken(): string | null {
-  const value = process.env.EARTHDATA_TOKEN;
-  if (typeof value !== "string") return null;
-  const token = value.trim();
-  return token ? token : null;
+  return readSecret("EARTHDATA_TOKEN");
 }
 
 async function resolveEnd(now: number, signal: AbortSignal): Promise<CalendarDay> {
@@ -143,31 +144,49 @@ async function readCell(token: string, cell: NldasCell, ms: number, order: CellO
   const slice = order === "latlon" ? `[0:1:0][${cell.j}:1:${cell.j}][${cell.i}:1:${cell.i}]` : `[0:1:0][${cell.i}:1:${cell.i}][${cell.j}:1:${cell.j}]`;
   const query = VARIABLES.map((name) => `${name}${slice}`).join(",");
   const url = `https://opendap.earthdata.nasa.gov/collections/${COLLECTION}/granules/${encodeURIComponent(granule)}.ascii?${query}`;
-  const headers = new Headers();
-  headers.set("Authorization", `Bearer ${token}`);
-  headers.set("Accept", "text/plain");
-  headers.set("User-Agent", USER_AGENT);
-  if (sessionCookie) headers.set("Cookie", sessionCookie);
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      headers,
-      redirect: "manual",
-      cache: "no-store",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(25_000)]),
-    });
-  } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") throw error;
-    return null;
-  }
-  rememberCookies(response);
-  if (response.status !== 200) {
-    await response.body?.cancel();
-    return null;
-  }
+  const response = await earthdataGet(url, token, signal);
+  if (!response) return null;
   const text = await response.text();
   const reading = parseNldasAscii(text);
   return reading ? sampleFromReading(reading) : null;
+}
+
+async function earthdataGet(start: string, token: string, signal: AbortSignal): Promise<Response | null> {
+  let current = start;
+  for (let hop = 0; hop < 5; hop += 1) {
+    const headers = new Headers();
+    headers.set("Authorization", `Bearer ${token}`);
+    headers.set("Accept", "text/plain");
+    headers.set("User-Agent", USER_AGENT);
+    if (sessionCookie) headers.set("Cookie", sessionCookie);
+    let response: Response;
+    try {
+      response = await fetch(current, {
+        headers,
+        redirect: "manual",
+        cache: "no-store",
+        signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+        ...({ dispatcher: earthdataAgent } as RequestInit),
+      });
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") throw error;
+      return null;
+    }
+    rememberCookies(response);
+    if (response.status >= 300 && response.status < 400) {
+      const next = nextEarthdataUrl(current, response.headers.get("location"));
+      await response.body?.cancel();
+      if (!next) return null;
+      current = next;
+      continue;
+    }
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      return null;
+    }
+    return response;
+  }
+  return null;
 }
 
 function rememberCookies(response: Response) {
