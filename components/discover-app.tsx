@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast, Toaster } from "sonner";
 import type { MapFootprint, MapHandle } from "@/components/map/MapCanvas";
 import { previewFromResult } from "@/components/map/MapCanvas";
@@ -13,6 +13,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Slider } from "@/components/ui/slider";
 import { CATALOG_BY_ID, HANDOFF_IDS, SEARCHABLE_IDS } from "@/lib/catalog";
+import { pickTryCity, type TryCity } from "@/lib/cities";
 import { buildCommercialCards, type PortalView } from "@/lib/commercial";
 import { sceneAccountLink } from "@/lib/portals";
 import { loadFavorites, storeFavorites } from "@/lib/favorites";
@@ -39,6 +40,22 @@ import type {
 
 const MapCanvas = dynamic(() => import("@/components/map/MapCanvas").then((mod) => mod.MapCanvas), { ssr: false });
 
+const noTryCity = null as TryCity | null;
+let chosenTryCity: TryCity | null = null;
+
+function subscribeTryCity() {
+  return () => {};
+}
+
+function readTryCity(): TryCity {
+  chosenTryCity ??= pickTryCity();
+  return chosenTryCity;
+}
+
+function useTryCity(): TryCity | null {
+  return useSyncExternalStore(subscribeTryCity, readTryCity, () => noTryCity);
+}
+
 function readStartup() {
   const share = typeof window === "undefined" ? null : readShare(window.location.search);
   return {
@@ -58,6 +75,7 @@ type Filters = {
 };
 
 export function DiscoverApp() {
+  const tryCity = useTryCity();
   const [startup] = useState(readStartup);
   const mapRef = useRef<MapHandle>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -90,6 +108,7 @@ export function DiscoverApp() {
   const [access, setAccess] = useState<AccessFilter>(startup.access);
   const [sort, setSort] = useState<ResultSort>("newest");
   const [searchKind, setSearchKind] = useState<SearchMatch>(startup.share?.match ?? "area");
+  const [aoiHeld, setAoiHeld] = useState(() => startup.share?.point != null || startup.share?.match === "polygon");
   const searchKindRef = useRef<SearchMatch>(startup.share?.match ?? "area");
   const focusPoint = useRef<[number, number] | null>(startup.share?.point ?? null);
   const [sourceFocus, setSourceFocus] = useState<string | null>(null);
@@ -186,6 +205,7 @@ export function DiscoverApp() {
       const lng = share.point?.[0] ?? share.lng;
       const lat = share.point?.[1] ?? share.lat;
       const geometry = pointSearchGeometry(lng, lat);
+      setAoiHeld(true);
       rememberSearchKind("point", [lng, lat]);
       const label = formatPointLabel(lat, lng);
       setPlaceLabel(label);
@@ -195,6 +215,7 @@ export function DiscoverApp() {
       void runSearch(geometry, share.item, false, camera);
       return;
     }
+    setAoiHeld(share.match === "polygon");
     rememberSearchKind(share.match === "polygon" ? "polygon" : "area", null);
     setGeometry(share.geometry);
     mapRef.current.fly(camera.lng, camera.lat, camera.zoom);
@@ -301,6 +322,7 @@ export function DiscoverApp() {
   }
 
   function choosePlace(place: PlaceSuggestion) {
+    setAoiHeld(false);
     if (place.bbox) {
       try {
         const geometry = bboxPolygon(place.bbox);
@@ -327,6 +349,7 @@ export function DiscoverApp() {
   function searchPoint(lat: number, lng: number) {
     const geometry = pointSearchGeometry(lng, lat);
     const label = formatPointLabel(lat, lng);
+    setAoiHeld(true);
     rememberSearchKind("point", [lng, lat]);
     setPlaceLabel(label);
     setNotice(null);
@@ -343,6 +366,7 @@ export function DiscoverApp() {
   async function chooseFile(file: File) {
     try {
       const parsed = await parseAreaFile(file);
+      setAoiHeld(true);
       applyArea(parsed.geometry, parsed.name ?? file.name, parsed.warning, "polygon");
     } catch (caught) {
       toast.error(caught instanceof AreaError ? caught.message : "The file could not be read.");
@@ -359,6 +383,7 @@ export function DiscoverApp() {
   }
 
   function clearSearch() {
+    setAoiHeld(false);
     rememberSearchKind("area", null);
     setGeometry(null);
     mapRef.current?.hideLocation();
@@ -379,6 +404,7 @@ export function DiscoverApp() {
         toast("Zoom in. Searches are limited to about 200 by 200 km.");
         return;
       }
+      setAoiHeld(true);
       applyArea(geometry, "Map view", null);
     } catch (caught) {
       toast.error(caught instanceof Error ? caught.message : "This view cannot be searched.");
@@ -478,6 +504,7 @@ export function DiscoverApp() {
   function restoreFavorite(favorite: Favorite) {
     setPanelMode("results");
     if (favorite.geometry) {
+      setAoiHeld(true);
       setPlaceLabel(favorite.title);
       mapRef.current?.fit(geometryBBox(favorite.geometry));
       void runSearch(favorite.geometry, favorite.result?.id ?? null);
@@ -578,6 +605,7 @@ export function DiscoverApp() {
           sheetOpen={panelOpen}
           onDraw={(next) => {
             try {
+              setAoiHeld(true);
               applyArea(next, "Drawn area", null, "polygon");
             } catch (caught) {
               toast.error(caught instanceof Error ? caught.message : "That rectangle cannot be searched.");
@@ -641,9 +669,18 @@ export function DiscoverApp() {
               <h1 className="text-[17px] font-semibold tracking-tight">Find imagery for a place</h1>
               <p className="mt-1 text-sm text-muted">Search a place, coordinates, a box, or a boundary.</p>
               <div className="mt-3 flex gap-2">
-                <button type="button" className="h-9 rounded-full bg-blue px-3 text-sm font-medium text-white" onClick={() => applyArea(boxAround(-122.4194, 37.7749, 8), "San Francisco", null)}>
-                  Try San Francisco
-                </button>
+                {tryCity ? (
+                  <button
+                    type="button"
+                    className="h-9 rounded-full bg-blue px-3 text-sm font-medium text-white"
+                    onClick={() => {
+                      setAoiHeld(false);
+                      applyArea(boxAround(tryCity.lng, tryCity.lat, 8), tryCity.name, null);
+                    }}
+                  >
+                    Try {tryCity.name}
+                  </button>
+                ) : null}
                 <button type="button" className="h-9 rounded-full bg-black/5 px-3 text-sm font-medium" onClick={() => setSourcesOpen(true)}>
                   About
                 </button>
@@ -712,6 +749,7 @@ export function DiscoverApp() {
                 setSelectedId(id);
                 setPreviewHidden(false);
                 setPreviewFailed(false);
+                if (aoiHeld) return;
                 const result = results.find((item) => item.id === id);
                 if (result?.bbox) {
                   const latitude = (result.bbox[1] + result.bbox[3]) / 2;

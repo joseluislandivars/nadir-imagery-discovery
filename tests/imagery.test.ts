@@ -2,7 +2,8 @@ import JSZip from "jszip";
 import { describe, expect, it, vi } from "vitest";
 import { buildCommercialCards } from "@/lib/commercial";
 import { fromGeoJSONText, fromKmlText, parseAreaFile } from "@/lib/files";
-import { areaChipLabel, defaultDateRange, formatPointLabel, formatResolutionMeters } from "@/lib/format";
+import { TRY_CITIES, pickTryCity } from "@/lib/cities";
+import { areaChipLabel, defaultDateRange, formatAreaKm2, formatPointLabel, formatResolutionMeters } from "@/lib/format";
 import { attachmentFilename, contentDisposition, isAllowedDownloadUrl, openAllowedDownload } from "@/lib/download";
 import { CATALOGS } from "@/lib/catalog";
 import { AreaError, areaKm2, bboxPolygon, boxAround, coveragePercent, geometriesIntersect, geometryBBox, geometryContainsPoint, interpretQuery, pointSearchGeometry, validateAndCleanGeometry } from "@/lib/geo";
@@ -73,6 +74,24 @@ describe("resolution and dates", () => {
   it("writes a searched point as signed decimal degrees", () => {
     expect(formatPointLabel(27.7742, -97.5131)).toBe("27.7742, -97.5131");
     expect(formatPointLabel(-17.7253, -63.1608)).toBe("-17.7253, -63.1608");
+    expect(formatAreaKm2(0.00124)).toBe("1,240 m²");
+    expect(formatAreaKm2(0.009999)).toBe("9,999 m²");
+    expect(formatAreaKm2(0.01)).toBe("1.00 ha");
+    expect(formatAreaKm2(0.1245)).toBe("12.45 ha");
+    expect(formatAreaKm2(0.999999)).toBe("100.00 ha");
+    expect(formatAreaKm2(1)).toBe("1.000 km²");
+    expect(formatAreaKm2(1.234)).toBe("1.234 km²");
+    expect(formatAreaKm2(12.5)).toBe("12.50 km²");
+    expect(new Set(TRY_CITIES.map((city) => city.name)).size).toBe(TRY_CITIES.length);
+    expect(TRY_CITIES.map((city) => city.name)).toEqual(expect.arrayContaining(["San Francisco", "Tokyo", "Santa Cruz de la Sierra"]));
+    for (const city of TRY_CITIES) {
+      expect(city.lat).toBeGreaterThanOrEqual(-60);
+      expect(city.lat).toBeLessThanOrEqual(70);
+      expect(city.lng).toBeGreaterThanOrEqual(-180);
+      expect(city.lng).toBeLessThanOrEqual(180);
+    }
+    expect(TRY_CITIES).toContainEqual(pickTryCity(() => 0));
+    expect(pickTryCity(() => 0.999)).toBe(TRY_CITIES.at(-1));
     expect(areaChipLabel("point", "27.7742, -97.5131", "258 km²")).toBe("27.7742, -97.5131");
     expect(areaChipLabel("area", "Map view", "258 km²")).toBe("Map view · 258 km²");
   });
@@ -239,7 +258,7 @@ describe("catalog normalization", () => {
     expect(rows.State).toBe("Texas");
     expect(rows["Tile ID"]).toBe("2709721, SE quarter");
     expect(rows.Center).toBe("27.65624, -97.40623");
-    expect(rows["Size on the ground"]).toBe("6.66 km × 7.40 km (49.3 km²)");
+    expect(rows["Size on the ground"]).toBe("6.66 km × 7.40 km (49.31 km²)");
     expect(rows["Image size"]).toBe("11,100 × 12,340");
     expect(rows.Projection).toBe("NAD83 / UTM zone 14N (EPSG:26914)");
     expect(rows["File type"]).toBe("Cloud-optimized GeoTIFF");

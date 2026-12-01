@@ -48,10 +48,11 @@ export function formatAcquired(iso: string | null | undefined, showTime: boolean
 
 export function formatAreaKm2(km2: number): string {
   if (!Number.isFinite(km2) || km2 < 0) return "Not provided";
-  if (km2 < 0.1) return `${km2.toFixed(3)} km²`;
-  if (km2 < 10) return `${km2.toFixed(2)} km²`;
-  if (km2 < 100) return `${km2.toFixed(1)} km²`;
-  return `${Math.round(km2).toLocaleString("en-US")} km²`;
+  const wholeMeters = Math.round(km2 * 1_000_000);
+  if (wholeMeters < 10_000) return `${wholeMeters.toLocaleString("en-US")} m²`;
+  if (wholeMeters < 1_000_000) return `${(wholeMeters / 10_000).toFixed(2)} ha`;
+  const digits = km2 < 10 ? 3 : 2;
+  return `${km2.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })} km²`;
 }
 
 export function formatBytes(size: number | null): string | null {
