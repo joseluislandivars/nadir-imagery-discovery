@@ -20,6 +20,7 @@ import {
   tileOrigins,
   type UpscaleModel,
 } from "@/lib/upscale";
+import { removePhaseGrid } from "@/lib/sen2-phase-grid";
 import { writeUpscaleGeotiff } from "@/lib/upscale-tiff";
 import { visualRgb } from "@/lib/visual";
 import { readAligned } from "@/lib/server/cog-window";
@@ -72,7 +73,10 @@ export async function runUpscale(
         });
         const tensor = output[session.outputNames[0] ?? "output"];
         if (!tensor || tensor.dims[1] !== raster.channels) return null;
-        tiles.push({ x, y, pixels: Float32Array.from(tensor.data as Float32Array) });
+        const pixels = Float32Array.from(tensor.data as ArrayLike<number>);
+        const side = Math.round(Math.sqrt(pixels.length / raster.channels));
+        if (model.id === "sen2sr" && side * side * raster.channels === pixels.length) removePhaseGrid(pixels, side, side, raster.channels);
+        tiles.push({ x, y, pixels });
       }
     }
     const blended = blendUpscale(tiles, paddedWidth, paddedHeight, raster.channels, UPSCALE_OVERLAP, UPSCALE_SCALE);

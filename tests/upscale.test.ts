@@ -1,5 +1,6 @@
 import { fromArrayBuffer } from "geotiff";
 import { describe, expect, it } from "vitest";
+import { removePhaseGrid } from "@/lib/sen2-phase-grid";
 import { writeUpscaleGeotiff } from "@/lib/upscale-tiff";
 import {
   UPSCALE_SCALE,
@@ -200,5 +201,17 @@ describe("upscale padding and band order", () => {
     const cropped = cropPlanar(padded, 4, 4, 1, 1);
     expect(cropped.width).toBe(2);
     expect(Array.from(cropped.planar)).toEqual([1, 2, 3, 4]);
+  });
+
+  it("removes a 4×4 lattice and keeps the block mean", () => {
+    const delta = [0.02, -0.01, 0.03, -0.04, 0.01, 0.02, -0.02, 0.01, -0.03, 0.04, -0.01, 0.02, -0.02, 0.01, -0.03, 0];
+    const meanShift = delta.reduce((sum, value) => sum + value, 0) / 16;
+    const centered = delta.map((value) => value - meanShift);
+    const planar = new Float32Array(16);
+    for (let index = 0; index < 16; index += 1) planar[index] = 0.25 + centered[index]!;
+    const before = planar.reduce((sum, value) => sum + value, 0) / 16;
+    removePhaseGrid(planar, 4, 4, 1, [[{ mean: 0.25, delta: centered }]]);
+    expect(planar.reduce((sum, value) => sum + value, 0) / 16).toBeCloseTo(before);
+    for (const value of planar) expect(value).toBeCloseTo(0.25);
   });
 });
