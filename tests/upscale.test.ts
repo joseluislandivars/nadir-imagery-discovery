@@ -5,6 +5,7 @@ import {
   UPSCALE_SCALE,
   blendUpscale,
   centerWindow,
+  clampReflectanceFloor,
   clipPixelWindow,
   extractTile,
   reflectIndex,
@@ -12,7 +13,9 @@ import {
   scaledAffine,
   tileOrigins,
   upscaleCitation,
+  upscaleDescription,
   upscaleModelFor,
+  upscaleRequestOpen,
   windowAffine,
 } from "@/lib/upscale";
 
@@ -24,8 +27,8 @@ describe("upscale model choice", () => {
     expect(upscaleModelFor("hls")?.normalize).toBe("unit");
     expect(upscaleModelFor("landsat")?.id).toBe("satlas");
     expect(upscaleModelFor("landsat")?.normalize).toBe("landsat");
-    expect(upscaleModelFor("aerial")?.id).toBe("real-esrgan");
-    expect(upscaleModelFor("maxar-open")?.id).toBe("real-esrgan");
+    expect(upscaleModelFor("aerial")).toBeNull();
+    expect(upscaleModelFor("maxar-open")).toBeNull();
     expect(upscaleModelFor("sentinel-1")).toBeNull();
     expect(upscaleModelFor("copernicus-dem")).toBeNull();
     expect(upscaleModelFor("naip")).toBeNull();
@@ -107,6 +110,23 @@ describe("upscale radiometry", () => {
     const bytes = [new Float32Array([0, 255])];
     scaleSamples(bytes, "byte");
     expect(Array.from(bytes[0]!)).toEqual([0, 1]);
+    const negative = [new Float32Array([-200, 0, 4000])];
+    scaleSamples(negative, "unit");
+    expect(negative[0]![0]).toBe(0);
+    const output = new Float32Array([-0.15, 0.4]);
+    clampReflectanceFloor(output);
+    expect(output[0]).toBe(0);
+    expect(output[1]).toBeCloseTo(0.4);
+  });
+
+  it("drops a finished upscale after Clear aborts it", () => {
+    const first = new AbortController();
+    const second = new AbortController();
+    expect(upscaleRequestOpen(first.signal, first.signal)).toBe(true);
+    first.abort();
+    expect(upscaleRequestOpen(first.signal, first.signal)).toBe(false);
+    expect(upscaleRequestOpen(null, first.signal)).toBe(false);
+    expect(upscaleRequestOpen(second.signal, first.signal)).toBe(false);
   });
 });
 
@@ -127,6 +147,7 @@ describe("upscale GeoTIFF", () => {
       pixelY: 2.5,
       epsg: 32614,
       model: model!,
+      source: "S2A_scene",
     });
     const image = await (await fromArrayBuffer(buffer)).getImage();
     expect(image.getWidth()).toBe(4);
@@ -141,6 +162,10 @@ describe("upscale GeoTIFF", () => {
     expect(citation).toContain("B12");
     expect(image.getGeoKeys()?.ProjectedCSTypeGeoKey).toBe(32614);
     const directory = image.getFileDirectory();
+    const description = String((await directory.loadValue(270)) ?? "").replace(/\0+$/, "");
+    expect(description).toBe(upscaleDescription(model!, "S2A_scene"));
+    expect(description).toContain("bands=B2,B3,B4,B5,B6,B7,B8,B8A,B11,B12");
+    expect(description).toContain("source=S2A_scene");
     const scale = directory.getValue("ModelPixelScale") as number[];
     const tie = directory.getValue("ModelTiepoint") as number[];
     expect(scale[0]).toBeCloseTo(2.5);

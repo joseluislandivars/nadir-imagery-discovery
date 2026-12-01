@@ -46,6 +46,7 @@ export const MapCanvas = forwardRef<MapHandle, {
   opacity: number;
   drawMode: boolean;
   sheetOpen: boolean;
+  pillOpen: boolean;
   showAoi: boolean;
   onHideAoi: () => void;
   measureActive: boolean;
@@ -55,14 +56,11 @@ export const MapCanvas = forwardRef<MapHandle, {
   onMeasurePoint: (lng: number, lat: number) => void;
   onMeasureCursor: (lng: number, lat: number) => void;
   onMeasureFinish: () => void;
-  comparePreview: Preview;
-  swipe: number;
-  onSwipe: (value: number) => void;
+  onMeasureEnd: () => void;
   onDraw: (geometry: AreaGeometry) => void;
   onView: (view: { center: [number, number]; zoom: number; bounds: BBox }) => void;
   onReady: () => void;
   onPreviewError: () => void;
-  onNdviError: () => void;
 }>(function MapCanvas(
   {
     basemap,
@@ -73,6 +71,7 @@ export const MapCanvas = forwardRef<MapHandle, {
     opacity,
     drawMode,
     sheetOpen,
+    pillOpen,
     showAoi,
     onHideAoi,
     measureActive,
@@ -82,14 +81,11 @@ export const MapCanvas = forwardRef<MapHandle, {
     onMeasurePoint,
     onMeasureCursor,
     onMeasureFinish,
-    comparePreview,
-    swipe,
-    onSwipe,
+    onMeasureEnd,
     onDraw,
     onView,
     onReady,
     onPreviewError,
-    onNdviError,
   },
   ref,
 ) {
@@ -103,11 +99,10 @@ export const MapCanvas = forwardRef<MapHandle, {
   const onHideAoiRef = useRef(onHideAoi);
   const closeRef = useRef<maplibregl.Marker | null>(null);
   const measureMarkerRef = useRef<maplibregl.Marker | null>(null);
-  const compareHostRef = useRef<HTMLDivElement>(null);
   const onMeasurePointRef = useRef(onMeasurePoint);
   const onMeasureCursorRef = useRef(onMeasureCursor);
   const onMeasureFinishRef = useRef(onMeasureFinish);
-  const onNdviErrorRef = useRef(onNdviError);
+  const onMeasureEndRef = useRef(onMeasureEnd);
   const onViewRef = useRef(onView);
   const onReadyRef = useRef(onReady);
   const onDrawRef = useRef(onDraw);
@@ -119,7 +114,7 @@ export const MapCanvas = forwardRef<MapHandle, {
   onMeasurePointRef.current = onMeasurePoint;
   onMeasureCursorRef.current = onMeasureCursor;
   onMeasureFinishRef.current = onMeasureFinish;
-  onNdviErrorRef.current = onNdviError;
+  onMeasureEndRef.current = onMeasureEnd;
   basemapRef.current = basemap;
   onViewRef.current = onView;
   onReadyRef.current = onReady;
@@ -367,8 +362,7 @@ export const MapCanvas = forwardRef<MapHandle, {
     const image = new Image();
     image.onload = () => undefined;
     image.onerror = () => {
-      if (previewPath.includes("/api/imagery/ndvi")) onNdviErrorRef.current();
-      else onPreviewErrorRef.current();
+      onPreviewErrorRef.current();
     };
     image.src = previewPath;
   }, [preview]);
@@ -399,7 +393,7 @@ export const MapCanvas = forwardRef<MapHandle, {
       target.doubleClickZoom.disable();
       target.getCanvas().style.cursor = "crosshair";
       const click = (event: maplibregl.MapMouseEvent) => {
-        if (event.originalEvent.detail > 1) return;
+        if (event.originalEvent.button !== 0 || event.originalEvent.detail > 1) return;
         onMeasurePointRef.current(event.lngLat.lng, event.lngLat.lat);
       };
       const move = (event: maplibregl.MapMouseEvent) => onMeasureCursorRef.current(event.lngLat.lng, event.lngLat.lat);
@@ -407,47 +401,25 @@ export const MapCanvas = forwardRef<MapHandle, {
         event.preventDefault();
         onMeasureFinishRef.current();
       };
+      const contextMenu = (event: MouseEvent) => {
+        event.preventDefault();
+        onMeasureEndRef.current();
+      };
+      const canvas = target.getCanvas();
       target.on("click", click);
       target.on("mousemove", move);
       target.on("dblclick", doubleClick);
+      canvas.addEventListener("contextmenu", contextMenu);
       return () => {
         target.off("click", click);
         target.off("mousemove", move);
         target.off("dblclick", doubleClick);
+        canvas.removeEventListener("contextmenu", contextMenu);
         target.doubleClickZoom.enable();
         if (!drawMode) target.getCanvas().style.cursor = "";
       };
     }
   }, [measureActive, drawMode]);
-
-  useEffect(() => {
-    const host = compareHostRef.current;
-    const main = mapRef.current;
-    if (!host || !main || !comparePreview) return;
-    const map = new maplibregl.Map({
-      container: host,
-      style: BASEMAPS[basemap],
-      center: main.getCenter(),
-      zoom: main.getZoom(),
-      bearing: main.getBearing(),
-      pitch: main.getPitch(),
-      interactive: false,
-      attributionControl: false,
-      maxZoom: 22,
-    });
-    const sync = () => {
-      map.jumpTo({ center: main.getCenter(), zoom: main.getZoom(), bearing: main.getBearing(), pitch: main.getPitch() });
-    };
-    map.on("load", () => {
-      sync();
-      applyPreview(map, comparePreview, opacity);
-    });
-    main.on("move", sync);
-    return () => {
-      main.off("move", sync);
-      map.remove();
-    };
-  }, [comparePreview, basemap, opacity]);
 
 const pendingSync = new WeakMap<maplibregl.Map, boolean>();
 
@@ -507,48 +479,8 @@ function syncOverlays(map: maplibregl.Map | null) {
   }
 
   return (
-    <div className="map-root" data-sheet={sheetOpen ? "open" : "closed"} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}>
+    <div className="map-root" data-sheet={sheetOpen ? "open" : "closed"} data-pill={pillOpen ? "open" : "closed"} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}>
       <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />
-      <div
-        ref={compareHostRef}
-        style={{
-          position: "absolute",
-          inset: 0,
-          pointerEvents: "none",
-          clipPath: comparePreview ? `inset(0 0 0 ${swipe}%)` : undefined,
-          visibility: comparePreview ? "visible" : "hidden",
-        }}
-      />
-      {comparePreview ? (
-        <div
-          role="slider"
-          aria-label="Swipe"
-          aria-valuemin={8}
-          aria-valuemax={92}
-          aria-valuenow={Math.round(swipe)}
-          tabIndex={0}
-          onPointerDown={(event) => {
-            const bounds = event.currentTarget.parentElement?.getBoundingClientRect();
-            if (!bounds) return;
-            const move = (next: PointerEvent) => {
-              const ratio = ((next.clientX - bounds.left) / bounds.width) * 100;
-              onSwipe(Math.max(8, Math.min(92, ratio)));
-            };
-            const end = () => {
-              window.removeEventListener("pointermove", move);
-              window.removeEventListener("pointerup", end);
-            };
-            window.addEventListener("pointermove", move);
-            window.addEventListener("pointerup", end);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowLeft") onSwipe(Math.max(8, swipe - 4));
-            if (event.key === "ArrowRight") onSwipe(Math.min(92, swipe + 4));
-          }}
-          className="aoi-swipe"
-          style={{ left: `${swipe}%` }}
-        />
-      ) : null}
     </div>
   );
 });

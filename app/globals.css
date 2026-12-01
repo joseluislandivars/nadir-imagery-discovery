@@ -103,6 +103,21 @@ summary:focus-visible,
   left: var(--safe-left);
 }
 
+.map-root[data-pill="open"] .maplibregl-ctrl-bottom-left {
+  right: calc(9.5rem + var(--safe-right));
+}
+
+.map-root[data-pill="open"] .maplibregl-ctrl-bottom-left .maplibregl-ctrl {
+  float: none;
+  clear: left;
+  max-width: calc(100vw - 11rem - var(--safe-left) - var(--safe-right));
+}
+
+.map-root[data-pill="open"] .maplibregl-ctrl-attrib {
+  max-width: calc(100vw - 11rem - var(--safe-left) - var(--safe-right));
+  overflow: hidden;
+}
+
 .map-root[data-sheet="open"] .maplibregl-ctrl-bottom-left {
   display: none;
 }
@@ -215,17 +230,6 @@ summary:focus-visible,
   color: #1d1d1f;
   font: 500 16px/44px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
   padding: 0;
-}
-
-.aoi-swipe {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 16px;
-  margin-left: -8px;
-  cursor: ew-resize;
-  touch-action: none;
-  background: linear-gradient(to right, transparent 7px, #ffffff 7px, #ffffff 9px, transparent 9px);
 }
 
 .measure-readout {
