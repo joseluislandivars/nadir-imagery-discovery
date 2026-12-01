@@ -67,7 +67,7 @@ To add a catalog later, add a server-side source next to the profiles in `lib/se
 ## Limits
 
 - Searches are limited to 40,000 km² and 2,000 polygon vertices.
-- In-memory rate limits use the hosting platform's client address: 40 geocodes, 20 searches, 60 item lookups, 180 previews, 700 tiles, 40 download links, and 4 upscales per minute. When that address is absent, visitors share one limit. They reset when the server process restarts.
+- In-memory rate limits use the hosting platform's client address: 40 geocodes, 20 searches, 60 item lookups, 180 previews, 700 tiles, 40 download links, and 4 upscales per minute. When that address is absent, each visitor is limited separately. They reset when the server process restarts.
 - A 4× upscale reads at most 192 source pixels on a side so it can finish on CPU. The GeoTIFF keeps the scene projection, with the pixel size divided by 4.
 - Place search uses the public [Photon](https://photon.komoot.io) geocoder.
 - Previews and tiles are proxied from an allowlist of provider hosts. The browser never chooses the upstream URL.

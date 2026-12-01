@@ -4,7 +4,6 @@ import { createHash } from "node:crypto";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { InferenceSession, Tensor } from "onnxruntime-node";
 import JSZip from "jszip";
 import { geometryBBox } from "@/lib/geo";
 import type { AreaGeometry } from "@/lib/types";
@@ -27,7 +26,17 @@ const REAL_ESRGAN_URL =
   "https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models/real_esrgan_x4plus/releases/v0.67.0/real_esrgan_x4plus-onnx-float.zip";
 const REAL_ESRGAN_SHA256 = "2ac78e1073a67a7577116ac5c44af78f6cce9642efca3c8e62675d68255fa91c";
 
-const sessions = new Map<string, Promise<InferenceSession>>();
+type OrtModule = typeof import("onnxruntime-node");
+type OrtSession = Awaited<ReturnType<OrtModule["InferenceSession"]["create"]>>;
+
+let ortModule: Promise<OrtModule> | null = null;
+
+function loadOrt(): Promise<OrtModule> {
+  ortModule ??= import("onnxruntime-node");
+  return ortModule;
+}
+
+const sessions = new Map<string, Promise<OrtSession>>();
 let gate: Promise<unknown> = Promise.resolve();
 
 export async function runUpscale(
@@ -55,6 +64,7 @@ export async function runUpscale(
       for (const x of tileOrigins(raster.width, UPSCALE_TILE, UPSCALE_OVERLAP)) {
         if (signal?.aborted) return null;
         const tile = extractTile(raster.planar, raster.width, raster.height, raster.channels, x, y, UPSCALE_TILE);
+        const { Tensor } = await loadOrt();
         const output = await session.run({
           [session.inputNames[0] ?? "input"]: new Tensor("float32", tile, [1, raster.channels, UPSCALE_TILE, UPSCALE_TILE]),
         });
@@ -80,7 +90,7 @@ export async function runUpscale(
   });
 }
 
-function sessionFor(model: UpscaleModel): Promise<InferenceSession> {
+function sessionFor(model: UpscaleModel): Promise<OrtSession> {
   const existing = sessions.get(model.id);
   if (existing) return existing;
   const created = loadSession(model);
@@ -89,7 +99,8 @@ function sessionFor(model: UpscaleModel): Promise<InferenceSession> {
   return created;
 }
 
-async function loadSession(model: UpscaleModel): Promise<InferenceSession> {
+async function loadSession(model: UpscaleModel): Promise<OrtSession> {
+  const { InferenceSession } = await loadOrt();
   const file = model.id === "real-esrgan" ? await realEsrganPath() : bundled(model.id);
   return InferenceSession.create(file, {
     executionProviders: ["cpu"],

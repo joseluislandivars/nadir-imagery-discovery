@@ -9,7 +9,7 @@ import { formatAreaKm2 } from "@/lib/format";
 import { areaKm2 } from "@/lib/geo";
 import { buildCommercialCards } from "@/lib/commercial";
 import { sceneAccountLink } from "@/lib/portals";
-import { CLOUD_FREE_SOURCES, NDVI_SOURCES, flightPicks, gapLabel, parseFlightDates } from "@/lib/analysis";
+import { CLOUD_FREE_SOURCES, NDVI_SOURCES } from "@/lib/analysis";
 import { upscaleModelFor } from "@/lib/upscale";
 import { visibleScenes, withinCloudLimit } from "@/lib/view-results";
 import type { AccessFilter, AreaGeometry, Favorite, ImageryResult, ResultSort, SourceStatus } from "@/lib/types";
@@ -51,10 +51,6 @@ export function ResultsPanel({
   areaSaved,
   clearById,
   ndviById,
-  flightText,
-  flightWindow,
-  onFlightText,
-  onFlightWindow,
   ndviOn,
   onToggleNdvi,
   compareArmed,
@@ -96,10 +92,6 @@ export function ResultsPanel({
   areaSaved: boolean;
   clearById: Record<string, number | null | undefined>;
   ndviById: Record<string, number | null | undefined>;
-  flightText: string;
-  flightWindow: number;
-  onFlightText: (value: string) => void;
-  onFlightWindow: (value: number) => void;
   ndviOn: boolean;
   onToggleNdvi: () => void;
   compareArmed: boolean;
@@ -111,19 +103,10 @@ export function ResultsPanel({
     results.find((result) => result.id === selectedId) ??
     handoffs.find((result) => result.id === selectedId) ??
     null;
-  const flights = parseFlightDates(flightText);
   const selected = selectedCandidate && withinCloudLimit(selectedCandidate, cloud, clearById[selectedCandidate.id]) ? selectedCandidate : null;
-  const cloudScenes = visibleScenes(results, access, sourceFocus, sort, cloud, clearById);
-  const picks = flights.length ? flightPicks(cloudScenes, flights, flightWindow, clearById, cloud) : [];
-  const gapById = new Map<string, number>();
-  for (const pick of picks) {
-    const current = gapById.get(pick.resultId);
-    if (current == null || Math.abs(pick.gapDays) < Math.abs(current)) gapById.set(pick.resultId, pick.gapDays);
-  }
-  const pickedIds = new Set(picks.map((pick) => pick.resultId));
-  const scenes = flights.length ? cloudScenes.filter((result) => pickedIds.has(result.id)).sort((a, b) => Math.abs(gapById.get(a.id) ?? 99) - Math.abs(gapById.get(b.id) ?? 99)) : cloudScenes;
+  const scenes = visibleScenes(results, access, sourceFocus, sort, cloud, clearById);
   const ndviPoints = geometry
-    ? cloudScenes
+    ? scenes
         .filter((result) => NDVI_SOURCES.has(result.sourceId) && ndviById[result.id] != null)
         .map((result) => ({ id: result.id, at: result.acquiredAt ? Date.parse(result.acquiredAt) : 0, ndvi: ndviById[result.id] as number }))
         .filter((point) => Number.isFinite(point.at) && Number.isFinite(point.ndvi))
@@ -151,10 +134,10 @@ export function ResultsPanel({
   const quoteCards = showHandoffs && access !== "free" ? handoffs.filter((result) => result.priceKind === "quote") : [];
 
   return (
-    <aside className="glass pointer-events-auto flex h-[min(62dvh,560px)] w-full flex-col overflow-hidden rounded-3xl md:h-full md:max-h-none md:w-[400px]">
+    <aside className="results-sheet glass pointer-events-auto flex flex-col overflow-hidden rounded-3xl">
       <header className="flex items-center gap-2 px-3 pt-3 pb-2">
         {mode === "results" && selected ? (
-          <button type="button" className="grid h-8 w-8 place-items-center rounded-full hover:bg-black/5" onClick={() => onSelect(null)} aria-label="Back to results">
+          <button type="button" className="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-black/5" onClick={() => onSelect(null)} aria-label="Back to results">
             <ChevronLeft className="h-4 w-4" />
           </button>
         ) : null}
@@ -170,11 +153,11 @@ export function ResultsPanel({
                 : areaLabel ?? "Public catalogs for this area"}
           </p>
         </div>
-        <button type="button" className="grid h-8 w-8 place-items-center rounded-full hover:bg-black/5" onClick={onClose} aria-label="Close panel">
+        <button type="button" className="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-black/5" onClick={onClose} aria-label="Close panel">
           <X className="h-4 w-4" />
         </button>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         {mode === "favorites" ? (
           <FavoritesList favorites={favorites} onRestore={onRestoreFavorite} onRemove={onRemoveFavorite} />
         ) : selected ? (
@@ -182,7 +165,6 @@ export function ResultsPanel({
             result={selected}
             saved={favorites.some((favorite) => favorite.result?.id === selected.id)}
             clear={clearById[selected.id]}
-            gap={gapById.has(selected.id) ? gapLabel(gapById.get(selected.id) ?? 0) : null}
             ndviOn={ndviOn}
             compareArmed={compareArmed}
             geometry={geometry}
@@ -192,14 +174,14 @@ export function ResultsPanel({
           />
         ) : (
           <>
-            <div className="grid grid-cols-3 rounded-xl bg-black/5 p-0.5 text-sm" role="radiogroup" aria-label="Cost">
+            <div className="grid grid-cols-3 rounded-full bg-black/5 p-0.5 text-sm" role="radiogroup" aria-label="Cost">
               {(["all", "free", "paid"] as const).map((value) => (
                 <button
                   key={value}
                   type="button"
                   role="radio"
                   aria-checked={access === value}
-                  className={cn("h-8 rounded-[10px] capitalize", access === value && "bg-white shadow-sm")}
+                  className={cn("h-11 rounded-full capitalize", access === value && "bg-white shadow-sm")}
                   onClick={() => onAccess(value)}
                 >
                   {value}
@@ -215,11 +197,11 @@ export function ResultsPanel({
             <div className="mt-2 grid grid-cols-2 gap-2">
               <label className="text-xs text-muted">
                 From
-                <input type="date" value={draftDates.from} max={draftDates.to} onChange={(event) => { if (event.target.value) editDates({ ...draftDates, from: event.target.value }); }} className="mt-1 h-9 w-full rounded-lg border border-black/10 bg-white px-2 text-sm text-ink" />
+                <input type="date" value={draftDates.from} max={draftDates.to} onChange={(event) => { if (event.target.value) editDates({ ...draftDates, from: event.target.value }); }} className="mt-1 h-11 w-full rounded-xl border border-black/10 bg-white px-2 text-sm text-ink" />
               </label>
               <label className="text-xs text-muted">
                 To
-                <input type="date" value={draftDates.to} min={draftDates.from} onChange={(event) => { if (event.target.value) editDates({ ...draftDates, to: event.target.value }); }} className="mt-1 h-9 w-full rounded-lg border border-black/10 bg-white px-2 text-sm text-ink" />
+                <input type="date" value={draftDates.to} min={draftDates.from} onChange={(event) => { if (event.target.value) editDates({ ...draftDates, to: event.target.value }); }} className="mt-1 h-11 w-full rounded-xl border border-black/10 bg-white px-2 text-sm text-ink" />
               </label>
             </div>
             <label className={cn("mt-3 block text-xs text-muted", cloudOff && "pointer-events-none opacity-40")}>
@@ -236,28 +218,17 @@ export function ResultsPanel({
                 className="mt-2"
               />
             </label>
-            <div className="mt-3 grid grid-cols-[1fr_4.5rem] gap-2">
-              <label className="text-xs text-muted">
-                Flights
-                <input value={flightText} onChange={(event) => onFlightText(event.target.value)} className="mt-1 h-9 w-full rounded-lg border border-black/10 bg-white px-2 text-sm text-ink" />
-              </label>
-              <label className="text-xs text-muted">
-                ± days
-                <input type="number" min={0} max={30} value={flightWindow} onChange={(event) => onFlightWindow(Number(event.target.value))} className="mt-1 h-9 w-full rounded-lg border border-black/10 bg-white px-2 text-sm text-ink" />
-              </label>
-            </div>
-            <input aria-label="Flight date" type="date" onChange={(event) => { if (event.target.value) onFlightText(flightText ? `${flightText}, ${event.target.value}` : event.target.value); event.currentTarget.value = ""; }} className="mt-2 h-9 w-full rounded-lg border border-black/10 bg-white px-2 text-sm text-ink" />
             {ndviPoints.length > 0 ? <NdviChart points={ndviPoints} onSelect={onChartSelect} /> : null}
-            <div className="mt-3 flex items-center gap-2">
-              <label className="text-xs text-muted">
+            <div className="mt-3 flex flex-wrap items-end gap-2">
+              <label className="min-w-0 flex-1 text-xs text-muted">
                 Sort
-                <select value={sort} onChange={(event) => onSort(event.target.value as ResultSort)} className="mt-1 h-9 rounded-lg border border-black/10 bg-white px-2 text-sm text-ink">
+                <select value={sort} onChange={(event) => onSort(event.target.value as ResultSort)} className="mt-1 h-11 w-full rounded-full border border-black/10 bg-white px-3 text-sm text-ink">
                   <option value="newest">Date, newest</option>
                   <option value="sharpest">Resolution, finest</option>
                   <option value="clearest">Cloud cover, clearest</option>
                 </select>
               </label>
-              <button type="button" className="ml-auto text-xs font-medium text-blue" onClick={onSaveArea} disabled={!center}>
+              <button type="button" className="inline-flex h-11 shrink-0 items-center text-xs font-medium text-blue" onClick={onSaveArea} disabled={!center}>
                 {areaSaved ? "Area saved" : "Save area"}
               </button>
             </div>
@@ -300,10 +271,10 @@ export function ResultsPanel({
                         role="checkbox"
                         aria-checked={enabled}
                         aria-label={`Search ${catalog.label}`}
-                        className={cn("grid h-4 w-4 place-items-center rounded border text-[10px]", enabled ? "border-blue bg-blue text-white" : "border-black/20")}
+                        className="grid h-11 w-11 shrink-0 place-items-center"
                         onClick={() => onToggleSource(catalog.id)}
                       >
-                        {enabled ? "✓" : ""}
+                        <span className={cn("grid h-4 w-4 place-items-center rounded border text-[10px]", enabled ? "border-blue bg-blue text-white" : "border-black/20")}>{enabled ? "✓" : ""}</span>
                       </button>
                     </div>
                   );
@@ -397,7 +368,6 @@ function Detail({
   result,
   saved,
   clear,
-  gap,
   ndviOn,
   compareArmed,
   geometry,
@@ -408,7 +378,6 @@ function Detail({
   result: ImageryResult;
   saved: boolean;
   clear: number | null | undefined;
-  gap: string | null;
   ndviOn: boolean;
   compareArmed: boolean;
   geometry: AreaGeometry | null;
@@ -427,7 +396,6 @@ function Detail({
     ["Resolution", result.resolutionLabel],
     ["Cloud", result.cloudLabel],
     ...(clear != null ? [["AOI clear %", `${Math.round(clear)}%`] as [string, string]] : []),
-    ...(gap ? [["Date gap", gap] as [string, string]] : []),
     ["License", result.licenseName ?? "Not provided"],
     ["Area", footprint ?? "Not provided"],
     ...result.extras.map((extra): [string, string] => [extra.label, extra.value]),
@@ -501,7 +469,7 @@ function Detail({
                   .catch(() => undefined)
                   .finally(() => setUpscalingId((current) => (current === sceneId ? null : current)));
               }}
-              className="inline-flex h-10 items-center justify-center rounded-full border border-black/10 text-sm font-medium disabled:opacity-50"
+              className="inline-flex h-11 items-center justify-center rounded-full border border-black/10 text-sm font-medium disabled:opacity-50"
             >
               4× upscale
             </button>
@@ -512,11 +480,11 @@ function Detail({
         ) : null}
         {download ? <AssetLinkButton asset={download} /> : null}
         {result.catalogLink && result.externalUrl ? (
-          <a className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-medium" href={result.externalUrl} target="_blank" rel="noreferrer">
+          <a className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-medium" href={result.externalUrl} target="_blank" rel="noreferrer">
             {result.externalLabel ?? "Open"} <ExternalLink className="h-4 w-4" />
           </a>
         ) : null}
-        <button type="button" onClick={onSave} className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-black/10 text-sm font-medium">
+        <button type="button" onClick={onSave} className="inline-flex h-11 items-center justify-center gap-2 rounded-full border border-black/10 text-sm font-medium">
           <Star className={cn("h-4 w-4", saved && "fill-blue text-blue")} />
           {saved ? "Saved scene" : "Save scene"}
         </button>
@@ -550,7 +518,7 @@ function AssetLinkButton({ asset }: { asset: ImageryResult["assets"][number] }) 
   const href = asset.downloadPath ?? asset.href;
   if (!href) return null;
   return (
-    <a href={href} download className="flex h-10 items-center justify-center rounded-full bg-blue px-3 text-sm font-medium text-white">
+    <a href={href} download className="flex h-11 items-center justify-center rounded-full bg-blue px-3 text-sm font-medium text-white">
       Download
     </a>
   );
@@ -608,7 +576,7 @@ function HandoffGroup({
 
 function Preset({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="h-7 rounded-full bg-black/5 px-2.5 text-xs">
+    <button type="button" onClick={onClick} className="inline-flex h-11 items-center rounded-full bg-black/5 px-3 text-sm">
       {label}
     </button>
   );

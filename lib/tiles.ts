@@ -21,7 +21,7 @@ export function sentinelCogTileUrl(href: string, z: number, x: number, y: number
   return `${TITILER}/${z}/${x}/${y}.png?${params.toString()}`;
 }
 
-/** Sentinel-1 GRD is linear power. Stretch VV in decibels so the overlay is readable. */
+/** Sentinel-1 GRD measurement is amplitude. Stretch it in decibels for the overlay. */
 export function radarTileUrl(href: string, z: number, x: number, y: number): string {
   const params = radarParams(href);
   return `${TITILER}/${z}/${x}/${y}.png?${params.toString()}`;
@@ -34,10 +34,13 @@ export function radarPreviewUrl(href: string): string {
 }
 
 function radarParams(href: string): URLSearchParams {
+  // Earth Search GRD is uint16 amplitude, not sigma0. 10*log10(b1) lands around +15 to +25 dB,
+  // so a -25,0 clip paints the scene white. 10*log10(b1*b1) is amplitude in dB; 26–52 is the
+  // percentile window measured on real VV and VH scenes.
   return new URLSearchParams({
     url: href,
-    expression: "10*log10(b1)",
-    rescale: "-25,0",
+    expression: "10*log10(b1*b1)",
+    rescale: "26,52",
     colormap_name: "gray",
   });
 }

@@ -2,6 +2,7 @@
 
 import {
   Crosshair,
+  FileUp,
   Layers,
   LocateFixed,
   Minus,
@@ -10,7 +11,6 @@ import {
   Ruler,
   Share,
   Star,
-  Upload,
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { BASEMAP_LABELS } from "@/components/map/basemaps";
@@ -88,7 +88,7 @@ export function Toolbar({
         <Tool label="Share" onClick={onShare}><Share className="h-4 w-4" /></Tool>
       </Group>
       {measureOpen ? (
-        <div className="glass w-full rounded-2xl p-2">
+        <div className="glass w-full rounded-3xl p-2">
           <div className="grid grid-cols-3 gap-1">
             {(["distance", "area", "point"] as const).map((mode) => (
               <button
@@ -96,7 +96,7 @@ export function Toolbar({
                 type="button"
                 aria-pressed={measureMode === mode}
                 onClick={() => onMeasureMode(mode)}
-                className={cn("h-8 rounded-full text-sm font-medium capitalize", measureMode === mode ? "bg-blue/10 text-blue" : "bg-black/5")}
+                className={cn("h-11 rounded-full text-sm font-medium capitalize", measureMode === mode ? "bg-blue/10 text-blue" : "bg-black/5")}
               >
                 {mode}
               </button>
@@ -140,7 +140,7 @@ export function Toolbar({
 }
 
 function Group({ children }: { children: React.ReactNode }) {
-  return <div className="glass flex overflow-hidden rounded-2xl md:flex-col">{children}</div>;
+  return <div className="glass flex overflow-hidden rounded-full md:flex-col">{children}</div>;
 }
 
 function Tool({
@@ -162,7 +162,7 @@ function Tool({
         aria-pressed={pressed}
         onClick={onClick}
         className={cn(
-          "grid h-10 w-10 place-items-center text-ink hover:bg-black/5",
+          "grid h-11 w-11 place-items-center text-ink hover:bg-black/5",
           pressed && "bg-blue/10 text-blue",
         )}
       >
@@ -178,7 +178,7 @@ function BasemapButton({ basemap, onBasemap }: { basemap: BasemapId; onBasemap: 
     <Popover open={open} onOpenChange={setOpen}>
       <Tooltip label="Map style">
         <PopoverTrigger asChild>
-          <button type="button" aria-label="Map style" className="grid h-10 w-10 place-items-center hover:bg-black/5">
+          <button type="button" aria-label="Map style" className="grid h-11 w-11 place-items-center hover:bg-black/5">
             <Layers className="h-4 w-4" />
           </button>
         </PopoverTrigger>
@@ -220,8 +220,8 @@ function UploadButton({ onFile }: { onFile: (file: File) => void }) {
     <Popover open={open} onOpenChange={setOpen}>
       <Tooltip label="Upload an area">
         <PopoverTrigger asChild>
-          <button type="button" aria-label="Upload an area" className="grid h-10 w-10 place-items-center hover:bg-black/5">
-            <Upload className="h-4 w-4" />
+          <button type="button" aria-label="Upload an area" className="grid h-11 w-11 place-items-center hover:bg-black/5">
+            <FileUp className="h-4 w-4" />
           </button>
         </PopoverTrigger>
       </Tooltip>
@@ -268,7 +268,7 @@ function CoordinateButton({ onCoordinates }: { onCoordinates: (lat: number, lng:
     <Popover open={open} onOpenChange={setOpen}>
       <Tooltip label="Enter coordinates">
         <PopoverTrigger asChild>
-          <button type="button" aria-label="Enter coordinates" className="grid h-10 w-10 place-items-center hover:bg-black/5">
+          <button type="button" aria-label="Enter coordinates" className="grid h-11 w-11 place-items-center hover:bg-black/5">
             <Crosshair className="h-4 w-4" />
           </button>
         </PopoverTrigger>
