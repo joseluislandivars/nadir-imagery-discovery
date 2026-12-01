@@ -270,7 +270,35 @@ def export_satlas() -> None:
         dynamo=False,
         do_constant_folding=True,
     )
+    pack_float16(dest)
     print(f"wrote {dest} ({dest.stat().st_size} bytes)", flush=True)
+
+
+def pack_float16(path: Path) -> None:
+    """Keep the published file under the host upload limit. Casts restore float32 for CPU inference."""
+    import numpy as np
+    import onnx
+    from onnx import TensorProto, helper, numpy_helper
+
+    model = onnx.load(path)
+    casts = []
+    kept = []
+    for init in list(model.graph.initializer):
+        if init.data_type != TensorProto.FLOAT:
+            kept.append(init)
+            continue
+        array = numpy_helper.to_array(init)
+        if array.size < 8:
+            kept.append(init)
+            continue
+        kept.append(numpy_helper.from_array(array.astype(np.float16), init.name + "__f16"))
+        casts.append(helper.make_node("Cast", [init.name + "__f16"], [init.name], to=TensorProto.FLOAT))
+    del model.graph.initializer[:]
+    model.graph.initializer.extend(kept)
+    nodes = casts + list(model.graph.node)
+    del model.graph.node[:]
+    model.graph.node.extend(nodes)
+    onnx.save(model, path)
 
 
 def main() -> None:
