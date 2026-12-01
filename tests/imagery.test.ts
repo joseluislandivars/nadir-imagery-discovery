@@ -12,7 +12,7 @@ import { stacItemToResult, type StacFeature, type StacSourceProfile } from "@/li
 import type { BBox } from "@/lib/types";
 import { isSafeHttpsUrl, parseTileIndex, resolvePublicHref } from "@/lib/urls";
 import { platformClientAddress } from "@/lib/client-address";
-import { LOCATION_TIMEOUT_MS, locationFailureMessage, requestDeviceLocation } from "@/lib/locate";
+import { LOCATION_MAX_AGE_MS, LOCATION_TIMEOUT_MS, locationFailureMessage, requestDeviceLocation } from "@/lib/locate";
 import { fullFileHref, nativeTileZoom, sentinelCogTileUrl } from "@/lib/tiles";
 import { sceneAccountLink } from "@/lib/portals";
 import { mapFootprints, visibleScenes } from "@/lib/view-results";
@@ -354,7 +354,7 @@ describe("device location", () => {
     const deniedErrors: string[] = [];
     requestDeviceLocation(() => undefined, (message) => deniedErrors.push(message), denied.sources);
     expect(denied.calls).toBe(1);
-    expect(denied.options?.timeout).toBe(LOCATION_TIMEOUT_MS);
+    expect(denied.options).toEqual({ enableHighAccuracy: false, timeout: LOCATION_TIMEOUT_MS, maximumAge: LOCATION_MAX_AGE_MS });
     expect(deniedErrors).toHaveLength(0);
     denied.resolveStatus({ state: "denied" });
     await Promise.resolve();
@@ -363,12 +363,14 @@ describe("device location", () => {
     const timedOut = locationDouble((_success, error) => error(positionError(3)));
     const timeoutErrors: string[] = [];
     requestDeviceLocation(() => undefined, (message) => timeoutErrors.push(message), timedOut.sources);
-    expect(timedOut.calls).toBe(1);
-    expect(timeoutErrors[0]).toContain("timed out");
+    expect(timedOut.calls).toBe(2);
+    expect(timedOut.attempts[1]).toEqual({ enableHighAccuracy: false, timeout: LOCATION_TIMEOUT_MS, maximumAge: Number.POSITIVE_INFINITY });
+    expect(timeoutErrors).toEqual([locationFailureMessage("timeout")]);
 
     const missing = locationDouble((_success, error) => error(positionError(2)));
     const missingErrors: string[] = [];
     requestDeviceLocation(() => undefined, (message) => missingErrors.push(message), missing.sources);
+    expect(missing.calls).toBe(2);
     expect(missingErrors).toHaveLength(0);
 
     const found = locationDouble((success) => {
@@ -378,6 +380,32 @@ describe("device location", () => {
     requestDeviceLocation((point) => points.push(point), () => undefined, found.sources);
     expect(found.calls).toBe(1);
     expect(points).toEqual([{ lng: -97.4, lat: 27.8 }]);
+  });
+
+  it("uses a cached position when the first fix times out or is unavailable", () => {
+    let tries = 0;
+    const recovered = locationDouble((success, error) => {
+      tries += 1;
+      if (tries === 1) error(positionError(3));
+      else success({ coords: { longitude: -97.4, latitude: 27.8 } } as GeolocationPosition);
+    });
+    const points: { lng: number; lat: number }[] = [];
+    const errors: string[] = [];
+    requestDeviceLocation((point) => points.push(point), (message) => errors.push(message), recovered.sources);
+    expect(recovered.calls).toBe(2);
+    expect(recovered.attempts[0]?.maximumAge).toBe(LOCATION_MAX_AGE_MS);
+    expect(recovered.attempts[1]?.maximumAge).toBe(Number.POSITIVE_INFINITY);
+    expect(points).toEqual([{ lng: -97.4, lat: 27.8 }]);
+    expect(errors).toHaveLength(0);
+
+    const second = locationDouble((success, error) => {
+      if (second.calls === 1) error(positionError(2));
+      else success({ coords: { longitude: -80, latitude: 25 } } as GeolocationPosition);
+    });
+    const cached: { lng: number; lat: number }[] = [];
+    requestDeviceLocation((point) => cached.push(point), () => undefined, second.sources);
+    expect(second.attempts[1]?.enableHighAccuracy).toBe(false);
+    expect(cached).toEqual([{ lng: -80, lat: 25 }]);
   });
 });
 
@@ -564,6 +592,7 @@ function locationDouble(respond: (success: PositionCallback, error: PositionErro
   const record = {
     calls: 0,
     options: undefined as PositionOptions | undefined,
+    attempts: [] as PositionOptions[],
     resolveStatus: (status: { state: "granted" | "denied" | "prompt" }) => resolveStatus(status),
     sources: {} as {
       geolocation: Geolocation;
@@ -575,6 +604,7 @@ function locationDouble(respond: (success: PositionCallback, error: PositionErro
       getCurrentPosition: (success, error, options) => {
         record.calls += 1;
         record.options = options;
+        record.attempts.push({ ...(options ?? {}) });
         respond(success, error ?? (() => undefined));
       },
       watchPosition: () => 0,

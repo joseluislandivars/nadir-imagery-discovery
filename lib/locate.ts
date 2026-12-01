@@ -1,4 +1,5 @@
-export const LOCATION_TIMEOUT_MS = 15_000;
+export const LOCATION_TIMEOUT_MS = 30_000;
+export const LOCATION_MAX_AGE_MS = 5 * 60 * 1000;
 
 export type LocationPoint = { lng: number; lat: number };
 
@@ -44,17 +45,27 @@ export function requestDeviceLocation(
     }).catch(() => undefined);
   }
 
-  geolocation.getCurrentPosition(
-    (position) => {
-      if (settled) return;
-      settled = true;
-      onPoint({ lng: position.coords.longitude, lat: position.coords.latitude });
-    },
-    (error) => {
-      if (error.code === error.TIMEOUT) fail("timeout");
-      else if (error.code === error.PERMISSION_DENIED) fail("denied");
-      else fail("unavailable");
-    },
-    { enableHighAccuracy: true, timeout: LOCATION_TIMEOUT_MS, maximumAge: 30_000 },
-  );
+  const ask = (maximumAge: number, allowRetry: boolean) => {
+    geolocation.getCurrentPosition(
+      (position) => {
+        if (settled) return;
+        settled = true;
+        onPoint({ lng: position.coords.longitude, lat: position.coords.latitude });
+      },
+      (error) => {
+        if (settled) return;
+        const retryable = error.code === error.TIMEOUT || error.code === error.POSITION_UNAVAILABLE;
+        if (allowRetry && retryable) {
+          ask(Number.POSITIVE_INFINITY, false);
+          return;
+        }
+        if (error.code === error.TIMEOUT) fail("timeout");
+        else if (error.code === error.PERMISSION_DENIED) fail("denied");
+        else fail("unavailable");
+      },
+      { enableHighAccuracy: false, timeout: LOCATION_TIMEOUT_MS, maximumAge },
+    );
+  };
+
+  ask(LOCATION_MAX_AGE_MS, true);
 }
