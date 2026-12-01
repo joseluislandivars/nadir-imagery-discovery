@@ -17,7 +17,7 @@ import { buildCommercialCards, type PortalView } from "@/lib/commercial";
 import { sceneAccountLink } from "@/lib/portals";
 import { loadFavorites, storeFavorites } from "@/lib/favorites";
 import { parseAreaFile } from "@/lib/files";
-import { defaultDateRange, formatAreaKm2, formatCoordinates } from "@/lib/format";
+import { defaultDateRange, formatAreaKm2, formatPointLabel } from "@/lib/format";
 import { AreaError, areaKm2, bboxPolygon, boxAround, centroid, geometryBBox, MAX_AREA_KM2, pointSearchGeometry, validateAndCleanGeometry } from "@/lib/geo";
 import { requestDeviceLocation } from "@/lib/locate";
 import { fullFileHref, nativeMapZoom } from "@/lib/tiles";
@@ -186,8 +186,10 @@ export function DiscoverApp() {
       const lat = share.point?.[1] ?? share.lat;
       const geometry = pointSearchGeometry(lng, lat);
       rememberSearchKind("point", [lng, lat]);
-      setPlaceLabel(formatCoordinates(lat, lng));
+      const label = formatPointLabel(lat, lng);
+      setPlaceLabel(label);
       setGeometry(geometry);
+      mapRef.current.showLocation(lng, lat, label);
       mapRef.current.fly(camera.lng, camera.lat, camera.zoom);
       void runSearch(geometry, share.item, false, camera);
       return;
@@ -286,6 +288,7 @@ export function DiscoverApp() {
   }
 
   function applyArea(next: AreaGeometry, label: string | null, note: string | null, kind: SearchMatch = "area") {
+    mapRef.current?.hideLocation();
     rememberSearchKind(kind, null);
     setPlaceLabel(label);
     setNotice(note);
@@ -318,14 +321,20 @@ export function DiscoverApp() {
     applyArea(boxAround(place.lng, place.lat, 8), place.label, `Showing an 8 km box around ${place.label}.`);
   }
 
-  function chooseCoordinate(lat: number, lng: number) {
+  function searchPoint(lat: number, lng: number) {
     const geometry = pointSearchGeometry(lng, lat);
+    const label = formatPointLabel(lat, lng);
     rememberSearchKind("point", [lng, lat]);
-    setPlaceLabel(formatCoordinates(lat, lng));
+    setPlaceLabel(label);
     setNotice(null);
     setDrawMode(false);
+    mapRef.current?.showLocation(lng, lat, label);
     mapRef.current?.fit(geometryBBox(geometry));
     void runSearch(geometry);
+  }
+
+  function chooseCoordinate(lat: number, lng: number) {
+    searchPoint(lat, lng);
   }
 
   async function chooseFile(file: File) {
@@ -340,8 +349,7 @@ export function DiscoverApp() {
   function locate() {
     requestDeviceLocation(
       (point) => {
-        mapRef.current?.showLocation(point.lng, point.lat);
-        applyArea(boxAround(point.lng, point.lat, 8), "My location", null);
+        searchPoint(point.lat, point.lng);
       },
       (message) => toast.error(message, { duration: 14_000 }),
     );
@@ -597,13 +605,18 @@ export function DiscoverApp() {
           </button>
           {geometry ? (
             <div className="glass pointer-events-auto flex max-w-full items-center gap-2 rounded-full px-3 py-1.5 text-xs">
-              <span className="truncate">{placeLabel ?? "Search area"} · {formatAreaKm2(areaKm2(geometry))}</span>
+              <span className="truncate">
+                {searchKind === "point" && placeLabel
+                  ? placeLabel
+                  : `${placeLabel ?? "Search area"} · ${formatAreaKm2(areaKm2(geometry))}`}
+              </span>
               <button type="button" className="font-medium text-blue" onClick={saveArea}>{areaSaved ? "Saved" : "Save"}</button>
               <button
                 type="button"
                 className="text-muted"
                 onClick={() => {
                   setGeometry(null);
+                  mapRef.current?.hideLocation();
                   setPlaceLabel(null);
                   setNotice(null);
                   setResults([]);

@@ -22,7 +22,8 @@ export type MapFootprint = {
 export type MapHandle = {
   zoomIn: () => void;
   zoomOut: () => void;
-  showLocation: (lng: number, lat: number) => void;
+  showLocation: (lng: number, lat: number, label?: string) => void;
+  hideLocation: () => void;
   fit: (bbox: BBox, maxZoom?: number) => void;
   fly: (lng: number, lat: number, zoom?: number) => void;
   getView: () => { center: [number, number]; zoom: number; bounds: BBox };
@@ -56,6 +57,8 @@ export const MapCanvas = forwardRef<MapHandle, {
   const mapRef = useRef<maplibregl.Map | null>(null);
   const readyRef = useRef(false);
   const locationRef = useRef<[number, number] | null>(null);
+  const locationLabelRef = useRef<string | null>(null);
+  const markerRef = useRef<maplibregl.Marker | null>(null);
   const overlayRef = useRef({ aoi, footprints, showFootprints, preview, opacity });
   const onViewRef = useRef(onView);
   const onReadyRef = useRef(onReady);
@@ -80,11 +83,15 @@ export const MapCanvas = forwardRef<MapHandle, {
       whenStyleReady(map, () => map.jumpTo({ center: [lng, lat], zoom }));
     },
     getView: () => readView(mapRef.current),
-    showLocation: (lng, lat) => {
-      const next: [number, number] = [lng, lat];
-      locationRef.current = next;
+    showLocation: (lng, lat, label) => {
+      locationRef.current = [lng, lat];
+      locationLabelRef.current = label ?? null;
       syncOverlays(mapRef.current);
-      mapRef.current?.flyTo({ center: next, zoom: 13, essential: true });
+    },
+    hideLocation: () => {
+      locationRef.current = null;
+      locationLabelRef.current = null;
+      syncOverlays(mapRef.current);
     },
   }));
 
@@ -196,6 +203,7 @@ const pendingSync = new WeakMap<maplibregl.Map, boolean>();
 
 function syncOverlays(map: maplibregl.Map | null) {
   if (!map) return;
+  placeLocationLabel(map, locationRef.current, locationLabelRef.current, markerRef);
   if (!map.isStyleLoaded()) {
     if (!pendingSync.get(map)) {
       pendingSync.set(map, true);
@@ -311,6 +319,31 @@ function ensureBase(map: maplibregl.Map) {
       },
     });
   }
+}
+
+function placeLocationLabel(
+  map: maplibregl.Map,
+  point: [number, number] | null,
+  label: string | null,
+  markerRef: { current: maplibregl.Marker | null },
+) {
+  if (!point || !label) {
+    markerRef.current?.remove();
+    markerRef.current = null;
+    return;
+  }
+  let marker = markerRef.current;
+  if (!marker) {
+    const element = document.createElement("div");
+    element.className = "location-pin";
+    element.appendChild(document.createElement("span"));
+    marker = new maplibregl.Marker({ element, anchor: "top", offset: [0, 12] }).setLngLat(point).addTo(map);
+    markerRef.current = marker;
+  } else {
+    marker.setLngLat(point);
+  }
+  const caption = marker.getElement().querySelector("span");
+  if (caption) caption.textContent = label;
 }
 
 const previewKeys = new WeakMap<maplibregl.Map, string>();
