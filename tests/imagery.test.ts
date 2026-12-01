@@ -2,7 +2,7 @@ import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { buildCommercialCards } from "@/lib/commercial";
 import { fromGeoJSONText, fromKmlText, parseAreaFile } from "@/lib/files";
-import { defaultDateRange, formatResolutionMeters } from "@/lib/format";
+import { defaultDateRange, formatPointLabel, formatResolutionMeters } from "@/lib/format";
 import { AreaError, areaKm2, bboxPolygon, boxAround, coveragePercent, geometriesIntersect, geometryContainsPoint, interpretQuery, pointSearchGeometry, validateAndCleanGeometry } from "@/lib/geo";
 import { eventToResult, eventsOverlapping, type MaxarEvent } from "@/lib/maxar";
 import { oamToResult } from "@/lib/oam";
@@ -47,6 +47,11 @@ describe("resolution and dates", () => {
     expect(formatResolutionMeters(10)).toBe("10 m");
     expect(formatResolutionMeters(30.4)).toBe("30.4 m");
     expect(formatResolutionMeters(null)).toBe("Not provided");
+  });
+
+  it("writes a searched point as signed decimal degrees", () => {
+    expect(formatPointLabel(27.7742, -97.5131)).toBe("27.7742, -97.5131");
+    expect(formatPointLabel(-17.7253, -63.1608)).toBe("-17.7253, -63.1608");
   });
 
   it("defaults to a three-year window", () => {

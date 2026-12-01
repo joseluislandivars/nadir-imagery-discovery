@@ -62,6 +62,10 @@ export function formatBytes(size: number | null): string | null {
   return `${(size / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
+export function formatPointLabel(lat: number, lng: number): string {
+  return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+}
+
 export function formatCoordinates(lat: number, lng: number): string {
   const latHem = lat >= 0 ? "N" : "S";
   const lngHem = lng >= 0 ? "E" : "W";
