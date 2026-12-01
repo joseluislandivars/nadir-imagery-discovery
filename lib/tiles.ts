@@ -21,6 +21,27 @@ export function sentinelCogTileUrl(href: string, z: number, x: number, y: number
   return `${TITILER}/${z}/${x}/${y}.png?${params.toString()}`;
 }
 
+/** Sentinel-1 GRD is linear power. Stretch VV in decibels so the overlay is readable. */
+export function radarTileUrl(href: string, z: number, x: number, y: number): string {
+  const params = radarParams(href);
+  return `${TITILER}/${z}/${x}/${y}.png?${params.toString()}`;
+}
+
+export function radarPreviewUrl(href: string): string {
+  const params = radarParams(href);
+  params.set("max_size", "512");
+  return `https://titiler.xyz/cog/preview.png?${params.toString()}`;
+}
+
+function radarParams(href: string): URLSearchParams {
+  return new URLSearchParams({
+    url: href,
+    expression: "10*log10(b1)",
+    rescale: "-25,0",
+    colormap_name: "gray",
+  });
+}
+
 export function planetaryTileUrl(collection: "naip" | "landsat-c2-l2", item: string, z: number, x: number, y: number, query: string): string {
   return `https://planetarycomputer.microsoft.com/api/data/v1/collections/${collection}/items/${encodeURIComponent(item)}/tiles/WebMercatorQuad/${z}/${x}/${y}@2x.png?${query}`;
 }

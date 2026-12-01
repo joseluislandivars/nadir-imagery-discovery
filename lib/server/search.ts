@@ -2,13 +2,12 @@ import "server-only";
 
 import maxarIndex from "@/data/maxar-events.json";
 import { LIMITATIONS, SEARCHABLE_IDS } from "@/lib/catalog";
-import { canonicalDownloadUrl } from "@/lib/download";
 import { AreaError, areaKm2, geometriesIntersect, geometryBBox, geometryContainsPoint } from "@/lib/geo";
 import { eventToResult, eventsOverlapping, type MaxarEvent } from "@/lib/maxar";
-import { oamToResult, type OamRecord } from "@/lib/oam";
-import { sentinel1Resolution, stacItemToResult, type StacFeature, type StacSourceProfile } from "@/lib/stac";
+import { oamOriginalHref, oamRecordFromPayload, oamToResult, type OamRecord } from "@/lib/oam";
+import { planetaryCollection, sentinel1Resolution, stacItemToResult, type StacAsset, type StacFeature, type StacSourceProfile } from "@/lib/stac";
 import type { AreaGeometry, ImageryResult, SearchRequest, SearchResponse, SourceStatus } from "@/lib/types";
-import { planetaryTileUrl, sentinelCogTileUrl } from "@/lib/tiles";
+import { planetaryTileUrl, radarPreviewUrl, radarTileUrl, sentinelCogTileUrl } from "@/lib/tiles";
 import { isSafeItemId, resolvePublicHref } from "@/lib/urls";
 import { cachedItem, fetchJson, rememberItem, signPlanetaryComputer, withUpstream } from "@/lib/server/runtime";
 
@@ -50,7 +49,7 @@ const PROFILES: Record<string, StacSourceProfile> = {
     licenseUrl: "https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice",
     licenseNote: "Free to use. Please attribute Copernicus Sentinel data.",
     coverageNote: "Radar swath. The footprint is the scene, not a color photo.",
-    preview: "thumbnail",
+    preview: "tiles",
     downloads: "public",
     hostLabel: "AWS",
     extraResolution: sentinel1Resolution,
@@ -98,6 +97,50 @@ const PROFILES: Record<string, StacSourceProfile> = {
     previewNote: "Georeferenced tiles rendered from the orthophoto. This is not the full-resolution download.",
     shareAccessNote: "NAIP is public. Nadir asks Planetary Computer for a short-lived download link. No account is required.",
   },
+  hls: {
+    sourceId: "hls",
+    providerName: "NASA",
+    sourceName: "HLS",
+    collectionId: "hls2-s30",
+    collectionIds: ["hls2-l30", "hls2-s30"],
+    fallbackResolutionMeters: 30,
+    resolutionNote: "30 m surface reflectance, harmonized across Landsat and Sentinel-2.",
+    showTime: true,
+    cloudApplicable: true,
+    licenseName: "LP DAAC data policy",
+    licenseUrl: "https://lpdaac.usgs.gov/data/data-citation-and-policies/",
+    licenseNote: "Free to use. Cite LP DAAC and the HLS project.",
+    coverageNote: "Sentinel-2 tile. The scene is HLSL30 or HLSS30 version 2.0.",
+    preview: "tiles",
+    downloads: "signed",
+    hostLabel: "Planetary Computer",
+    fullAsset: "B04",
+    fullResolutionNote: "There is no single true-color file. The download is the red band. The color on the map is a rendering.",
+    previewNote: "Rendered map tiles from the red, green, and blue bands. This is not the full-resolution download.",
+    shareAccessNote: "HLS is public. Nadir asks Planetary Computer for a short-lived download link. No account is required.",
+  },
+  "copernicus-dem": {
+    sourceId: "copernicus-dem",
+    providerName: "ESA Copernicus",
+    sourceName: "Copernicus DEM",
+    collectionId: "cop-dem-glo-30",
+    fallbackResolutionMeters: 30,
+    resolutionNote: "30 m global elevation.",
+    showTime: false,
+    cloudApplicable: false,
+    skipDatetime: true,
+    licenseName: "Copernicus license",
+    licenseUrl: "https://dataspace.copernicus.eu/",
+    licenseNote: "Free to use. Please attribute Copernicus.",
+    coverageNote: "One-degree elevation tile. The date is the product date, not a satellite pass.",
+    preview: "tiles",
+    downloads: "signed",
+    hostLabel: "Planetary Computer",
+    fullAsset: "data",
+    fullResolutionNote: "The GeoTIFF is the elevation model for this one-degree tile.",
+    previewNote: "Elevation tiles for this tile. This is not the full-resolution download.",
+    shareAccessNote: "Copernicus DEM is public. Nadir asks Planetary Computer for a short-lived download link. No account is required.",
+  },
 };
 
 const ENDPOINTS: Record<string, string> = {
@@ -105,6 +148,8 @@ const ENDPOINTS: Record<string, string> = {
   "sentinel-1": EARTH_SEARCH,
   landsat: PLANETARY_COMPUTER,
   naip: PLANETARY_COMPUTER,
+  hls: PLANETARY_COMPUTER,
+  "copernicus-dem": PLANETARY_COMPUTER,
 };
 
 type StacPage = { features?: StacFeature[]; numberMatched?: number };
@@ -160,8 +205,12 @@ export async function getImageryItem(source: string, item: string, signal?: Abor
 
 export async function previewUpstream(source: string, item: string, signal?: AbortSignal): Promise<string> {
   if (!isSafeItemId(item)) throw new AreaError("That scene id is not valid.");
+  if (source === "sentinel-1") return sentinel1Preview(item, signal);
+  if (source === "maxar-open") return maxarPreview(item, signal);
   if (source === "landsat") return landsatPreview(item);
   if (source === "naip") return naipPreview(item);
+  if (source === "hls") return hlsPreview(item);
+  if (source === "copernicus-dem") return demPreview(item);
   const feature = await loadStacItem(source, item, signal);
   const href = resolvePublicHref(feature?.assets?.thumbnail?.href);
   if (!href) throw new AreaError("This scene has no browse image.");
@@ -190,6 +239,17 @@ export async function tileUpstream(
   }
   if (source === "naip" && item && isSafeItemId(item)) {
     return planetaryTileUrl("naip", item, z, x, y, `assets=image&asset_bidx=${encodeURIComponent("image|1,2,3")}`);
+  }
+  if (source === "hls" && item && isSafeItemId(item)) return hlsTileUrl(item, z, x, y);
+  if (source === "copernicus-dem" && item && isSafeItemId(item)) return demTileUrl(item, z, x, y);
+  if (source === "sentinel-1" && item && isSafeItemId(item)) {
+    const href = await sentinel1Measurement(item, signal);
+    return radarTileUrl(href, z, x, y);
+  }
+  if (source === "maxar-open" && item && isSafeItemId(item)) {
+    const href = await maxarVisualHref(item, signal);
+    if (!href) throw new AreaError("This scene has no browse image.");
+    return sentinelCogTileUrl(href, z, x, y);
   }
   if (source === "sentinel-2" && item && isSafeItemId(item)) {
     const feature = await loadStacItem(source, item, signal);
@@ -226,7 +286,7 @@ async function downloadUpstream(
   const profile = PROFILES[source];
   if (!profile || !isSafeItemId(item)) throw new AreaError("That download is not available.");
   const feature = await loadStacItem(source, item, signal);
-  const file = feature?.assets?.[asset];
+  const file = stacAsset(feature?.assets, asset);
   if (!file?.href) throw new AreaError("That file is not in the catalog record.");
   if (profile.downloads === "public") {
     const href = resolvePublicHref(file.href);
@@ -238,13 +298,12 @@ async function downloadUpstream(
 }
 
 async function resolveOamFile(item: string, signal?: AbortSignal): Promise<string> {
-  const payload = await fetchJson<OamRecord | { results?: OamRecord[] }>(
+  const payload = await fetchJson<unknown>(
     `https://api.openaerialmap.org/meta/${encodeURIComponent(item)}`,
     { signal, timeoutMs: 15_000 },
   );
-  const wrapped = payload as { results?: OamRecord[]; uuid?: string };
-  const record = Array.isArray(wrapped.results) ? wrapped.results[0] : wrapped;
-  const href = canonicalDownloadUrl(record?.uuid);
+  const record = oamRecordFromPayload(payload);
+  const href = record ? oamOriginalHref(record) : null;
   if (!href) throw new AreaError("That file is not on a download host Nadir can use.");
   return href;
 }
@@ -282,12 +341,12 @@ async function searchSource(
 
 function stacBody(profile: StacSourceProfile, request: SearchRequest): Record<string, unknown> {
   const body: Record<string, unknown> = {
-    collections: [profile.collectionId],
+    collections: profile.collectionIds ?? [profile.collectionId],
     intersects: request.geometry,
-    datetime: `${request.from}T00:00:00Z/${request.to}T23:59:59Z`,
     limit: 12,
     sortby: [{ field: "properties.datetime", direction: "desc" }],
   };
+  if (!profile.skipDatetime) body.datetime = `${request.from}T00:00:00Z/${request.to}T23:59:59Z`;
   if (profile.cloudApplicable && request.cloudCoverMax != null && request.cloudCoverMax < 100) {
     body.query = { "eo:cloud_cover": { lte: request.cloudCoverMax } };
   }
@@ -324,7 +383,7 @@ async function loadStacItem(source: string, item: string, signal?: AbortSignal):
   const endpoint = ENDPOINTS[source];
   if (!profile || !endpoint) return null;
   const page = await withUpstream(() =>
-    postStac(endpoint, { collections: [profile.collectionId], ids: [item], limit: 1 }, signal),
+    postStac(endpoint, { collections: profile.collectionIds ?? [profile.collectionId], ids: [item], limit: 1 }, signal),
   );
   const feature = page.features?.[0] ?? null;
   if (feature) rememberItem(key, feature);
@@ -408,6 +467,57 @@ function filteredMessage(message: string | null, returned: number, request: Sear
   return null;
 }
 
+const maxarVisualCache = new Map<string, { href: string | null; at: number }>();
+
+async function sentinel1Measurement(item: string, signal?: AbortSignal): Promise<string> {
+  const feature = await loadStacItem("sentinel-1", item, signal);
+  const href = resolvePublicHref(feature?.assets?.vv?.href ?? feature?.assets?.vh?.href);
+  if (!href) throw new AreaError("This scene has no browse image.");
+  return href;
+}
+
+async function sentinel1Preview(item: string, signal?: AbortSignal): Promise<string> {
+  if (!isSafeItemId(item)) throw new AreaError("That scene id is not valid.");
+  return radarPreviewUrl(await sentinel1Measurement(item, signal));
+}
+
+async function maxarPreview(item: string, signal?: AbortSignal): Promise<string> {
+  if (!isSafeItemId(item)) throw new AreaError("That scene id is not valid.");
+  const href = await maxarVisualHref(item, signal);
+  if (!href) throw new AreaError("This scene has no browse image.");
+  const params = new URLSearchParams({ url: href, max_size: "512" });
+  return `https://titiler.xyz/cog/preview.png?${params.toString()}`;
+}
+
+async function maxarVisualHref(eventId: string, signal?: AbortSignal): Promise<string | null> {
+  const cached = maxarVisualCache.get(eventId);
+  if (cached && Date.now() - cached.at < 600_000) return cached.href;
+  const event = maxarEvents().find((entry) => entry.id === eventId);
+  const save = (href: string | null) => {
+    maxarVisualCache.set(eventId, { href, at: Date.now() });
+    return href;
+  };
+  if (!event) return save(null);
+  try {
+    const collection = await fetchJson<{ links?: { rel?: string; href?: string }[] }>(event.collectionUrl, { signal });
+    const child = collection.links?.find((link) => link.rel === "child" && link.href);
+    if (!child?.href) return save(null);
+    const childUrl = new URL(child.href, event.collectionUrl).href;
+    const acquisition = await fetchJson<{ links?: { rel?: string; href?: string }[] }>(childUrl, { signal });
+    const itemLink = acquisition.links?.find((link) => link.rel === "item" && link.href);
+    if (!itemLink?.href) return save(null);
+    const itemUrl = new URL(itemLink.href, childUrl).href;
+    const item = await fetchJson<{ assets?: Record<string, { href?: string }> }>(itemUrl, { signal });
+    const visual = item.assets?.visual?.href;
+    if (!visual) return save(null);
+    const href = new URL(visual, itemUrl).href;
+    if (!href.startsWith("https://maxar-opendata.s3.amazonaws.com/")) return save(null);
+    return save(href);
+  } catch {
+    return save(null);
+  }
+}
+
 function maxarGeneratedAt(): string {
   const date = new Date(maxarIndex.generatedAt);
   if (Number.isNaN(date.getTime())) return "recently";
@@ -418,6 +528,55 @@ function landsatPreview(item: string): string {
   return `https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=landsat-c2-l2&item=${encodeURIComponent(item)}&max_size=512&assets=red&assets=green&assets=blue&color_formula=${encodeURIComponent(LANDSAT_FORMULA)}`;
 }
 
+export async function sceneFeature(source: string, item: string, signal?: AbortSignal): Promise<StacFeature | null> {
+  if (!PROFILES[source] || !isSafeItemId(item)) return null;
+  return loadStacItem(source, item, signal);
+}
+
+export async function readableAsset(source: string, href: string | undefined, signal?: AbortSignal): Promise<string | null> {
+  const profile = PROFILES[source];
+  if (!profile || !href) return null;
+  if (profile.downloads === "public") return resolvePublicHref(href);
+  if (!href.startsWith("https://")) return null;
+  return signPlanetaryComputer(href, signal);
+}
+
 function naipPreview(item: string): string {
   return `https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=naip&item=${encodeURIComponent(item)}&max_size=512&assets=image&asset_bidx=${encodeURIComponent("image|1,2,3")}`;
+}
+
+function hlsPreview(item: string): string {
+  const collection = planetaryCollection(PROFILES.hls!, item);
+  return `https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=${collection}&item=${encodeURIComponent(item)}&max_size=512&assets=B04&assets=B03&assets=B02&color_formula=${encodeURIComponent(LANDSAT_FORMULA)}&format=png`;
+}
+
+function hlsTileUrl(item: string, z: number, x: number, y: number): string {
+  const collection = planetaryCollection(PROFILES.hls!, item);
+  const params = new URLSearchParams();
+  params.set("collection", collection);
+  params.set("item", item);
+  params.append("assets", "B04");
+  params.append("assets", "B03");
+  params.append("assets", "B02");
+  params.set("color_formula", LANDSAT_FORMULA);
+  params.set("format", "png");
+  return `https://planetarycomputer.microsoft.com/api/data/v1/item/tiles/WebMercatorQuad/${z}/${x}/${y}@1x?${params.toString()}`;
+}
+
+function demPreview(item: string): string {
+  return `https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=cop-dem-glo-30&item=${encodeURIComponent(item)}&max_size=512&assets=data&colormap_name=terrain&rescale=-1000,4000`;
+}
+
+function demTileUrl(item: string, z: number, x: number, y: number): string {
+  const params = new URLSearchParams({
+    assets: "data",
+    colormap_name: "terrain",
+    rescale: "-1000,4000",
+  });
+  return `https://planetarycomputer.microsoft.com/api/data/v1/collections/cop-dem-glo-30/items/${encodeURIComponent(item)}/tiles/WebMercatorQuad/${z}/${x}/${y}@1x?${params.toString()}`;
+}
+
+function stacAsset(assets: Record<string, StacAsset> | undefined, name: string): StacAsset | undefined {
+  if (!assets) return undefined;
+  return assets[name] ?? assets[name.toUpperCase()];
 }

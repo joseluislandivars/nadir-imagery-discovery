@@ -12,15 +12,19 @@ import { Toolbar } from "@/components/toolbar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Slider } from "@/components/ui/slider";
+import { nextAoiShown } from "@/lib/aoi-view";
+import { NDVI_SOURCES } from "@/lib/analysis";
 import { CATALOG_BY_ID, HANDOFF_IDS, SEARCHABLE_IDS } from "@/lib/catalog";
 import { pickTryCity, type TryCity } from "@/lib/cities";
 import { buildCommercialCards, type PortalView } from "@/lib/commercial";
 import { sceneAccountLink } from "@/lib/portals";
-import { loadFavorites, storeFavorites } from "@/lib/favorites";
+import { assessDateRange, uploadRejectionClearsOutline } from "@/lib/dates";
+import { areaFavoriteTitle, loadFavorites, sceneFavoriteTitle, storeFavorites } from "@/lib/favorites";
 import { parseAreaFile } from "@/lib/files";
 import { areaChipLabel, defaultDateRange, formatAreaKm2, formatPointLabel } from "@/lib/format";
 import { AreaError, areaKm2, bboxPolygon, boxAround, centroid, geometryBBox, MAX_AREA_KM2, pointSearchGeometry, validateAndCleanGeometry } from "@/lib/geo";
 import { requestDeviceLocation } from "@/lib/locate";
+import { measureAnchor, measureFeatures, measureLabel, type AreaUnit, type DistanceUnit, type LngLat, type MeasureMode } from "@/lib/measure";
 import { fullFileHref, nativeMapZoom } from "@/lib/tiles";
 import { readShare, writeShare } from "@/lib/share";
 import { withinCloudLimit } from "@/lib/view-results";
@@ -117,6 +121,22 @@ export function DiscoverApp() {
   const [enabledSources, setEnabledSources] = useState<string[]>(SEARCHABLE_IDS);
   const [basemap, setBasemap] = useState<BasemapId>(startup.basemap);
   const [drawMode, setDrawMode] = useState(false);
+  const [aoiShown, setAoiShown] = useState(true);
+  const [measureOpen, setMeasureOpen] = useState(false);
+  const [measureMode, setMeasureMode] = useState<MeasureMode>("distance");
+  const [distanceUnit, setDistanceUnit] = useState<DistanceUnit>("m");
+  const [areaUnit, setAreaUnit] = useState<AreaUnit>("m2");
+  const [measurePoints, setMeasurePoints] = useState<LngLat[]>([]);
+  const [measureCursor, setMeasureCursor] = useState<LngLat | null>(null);
+  const [measureFinished, setMeasureFinished] = useState(false);
+  const [stats, setStats] = useState<Record<string, { clear: number | null; ndvi: number | null }>>({});
+  const [flightText, setFlightText] = useState("");
+  const [flightWindow, setFlightWindow] = useState(3);
+  const [ndviOn, setNdviOn] = useState(false);
+  const [compareArmed, setCompareArmed] = useState<string | null>(null);
+  const [comparePair, setComparePair] = useState<[string, string] | null>(null);
+  const [swipe, setSwipe] = useState(50);
+  const measureLive = useRef({ open: false, mode: "distance" as MeasureMode, points: [] as LngLat[], finished: false });
   const [searchReset, setSearchReset] = useState(0);
   const [favorites, setFavorites] = useState<Favorite[]>(startup.favorites);
   const [view, setView] = useState<{ center: [number, number]; zoom: number; bounds: BBox }>({
@@ -133,8 +153,11 @@ export function DiscoverApp() {
   const geometryRef = useRef(geometry);
   const selectedIdRef = useRef(selectedId);
   viewPrefs.current = { access, basemap };
+  const statsRef = useRef(stats);
   geometryRef.current = geometry;
   selectedIdRef.current = selectedId;
+  statsRef.current = stats;
+  measureLive.current = { open: measureOpen, mode: measureMode, points: measurePoints, finished: measureFinished };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -145,7 +168,20 @@ export function DiscoverApp() {
         searchRef.current?.focus();
       } else if (event.key === "+" || event.key === "=") mapRef.current?.zoomIn();
       else if (event.key === "-" || event.key === "_") mapRef.current?.zoomOut();
-      else if (event.key === "Escape") setDrawMode(false);
+      else if (event.key === "Escape") {
+        setDrawMode(false);
+        setMeasureOpen(false);
+        setMeasurePoints([]);
+        setMeasureCursor(null);
+        setMeasureFinished(false);
+      } else if (event.key === "Enter" && measureLive.current.open) {
+        const { mode, points } = measureLive.current;
+        if ((mode === "distance" && points.length >= 2) || (mode === "area" && points.length >= 3)) {
+          event.preventDefault();
+          setMeasureFinished(true);
+          setMeasureCursor(null);
+        }
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -156,6 +192,48 @@ export function DiscoverApp() {
       if (cloudTimer.current != null) window.clearTimeout(cloudTimer.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!geometry) return;
+    const pending = results
+      .filter((result) => NDVI_SOURCES.has(result.sourceId) && statsRef.current[result.id] == null)
+      .slice(0, 24);
+    if (pending.length === 0) return;
+    const controller = new AbortController();
+    let cancelled = false;
+    const queue = pending.slice();
+    const worker = async () => {
+      while (queue.length > 0 && !cancelled) {
+        const result = queue.shift();
+        if (!result) return;
+        let clear: number | null = null;
+        let ndvi: number | null = null;
+        try {
+          const response = await fetch("/api/imagery/aoi", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
+            body: JSON.stringify({ source: result.sourceId, item: result.itemId, geometry }),
+          });
+          if (response.ok) {
+            const body = (await response.json()) as { clear?: number | null; ndvi?: number | null };
+            clear = typeof body.clear === "number" ? body.clear : null;
+            ndvi = typeof body.ndvi === "number" ? body.ndvi : null;
+          }
+        } catch {
+          clear = null;
+          ndvi = null;
+        }
+        if (cancelled) return;
+        setStats((current) => ({ ...current, [result.id]: { clear, ndvi } }));
+      }
+    };
+    void Promise.all([worker(), worker()]);
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [geometry, results]);
 
   function syncAddress(
     nextGeometry: AreaGeometry,
@@ -179,6 +257,25 @@ export function DiscoverApp() {
       cloud: filtersRef.current.cloud,
       access: viewPrefs.current.access,
       item,
+      basemap: viewPrefs.current.basemap,
+    });
+    window.history.replaceState(null, "", written.path);
+  }
+
+  function replaceAddress(nextGeometry: AreaGeometry | null) {
+    const viewNow = mapRef.current?.getView();
+    const written = writeShare({
+      lat: viewNow?.center[1] ?? view.center[1],
+      lng: viewNow?.center[0] ?? view.center[0],
+      zoom: viewNow?.zoom ?? view.zoom,
+      geometry: nextGeometry,
+      match: nextGeometry ? searchKindRef.current : null,
+      point: nextGeometry && searchKindRef.current === "point" ? focusPoint.current : null,
+      from: filtersRef.current.dates.from,
+      to: filtersRef.current.dates.to,
+      cloud: filtersRef.current.cloud,
+      access: viewPrefs.current.access,
+      item: nextGeometry ? selectedIdRef.current : null,
       basemap: viewPrefs.current.basemap,
     });
     window.history.replaceState(null, "", written.path);
@@ -239,6 +336,8 @@ export function DiscoverApp() {
     const controller = new AbortController();
     searchAbort.current = controller;
     setGeometry(nextGeometry);
+    setAoiShown(nextAoiShown("search"));
+    setStats({});
     setStatus("loading");
     setError(null);
     setPanelMode("results");
@@ -317,6 +416,7 @@ export function DiscoverApp() {
     setPlaceLabel(label);
     setNotice(note);
     setDrawMode(false);
+    setAoiShown(nextAoiShown("search"));
     mapRef.current?.fit(geometryBBox(next), km2 < 0.01 ? 19 : km2 < 1 ? 17 : 15);
     void runSearch(next);
   }
@@ -354,6 +454,7 @@ export function DiscoverApp() {
     setPlaceLabel(label);
     setNotice(null);
     setDrawMode(false);
+    setAoiShown(nextAoiShown("search"));
     mapRef.current?.showLocation(lng, lat, label);
     mapRef.current?.fit(geometryBBox(geometry));
     void runSearch(geometry);
@@ -369,7 +470,15 @@ export function DiscoverApp() {
       setAoiHeld(true);
       applyArea(parsed.geometry, parsed.name ?? file.name, parsed.warning, "polygon");
     } catch (caught) {
-      toast.error(caught instanceof AreaError ? caught.message : "The file could not be read.");
+      const message = caught instanceof AreaError ? caught.message : "The file could not be read.";
+      if (caught instanceof AreaError && uploadRejectionClearsOutline(message)) {
+        setAoiHeld(false);
+        setGeometry(null);
+        mapRef.current?.hideLocation();
+        setAoiShown(nextAoiShown("clear"));
+        replaceAddress(null);
+      }
+      toast.error(message);
     }
   }
 
@@ -394,6 +503,9 @@ export function DiscoverApp() {
     setStatus("idle");
     setPanelOpen(false);
     setSearchReset((value) => value + 1);
+    setAoiShown(nextAoiShown("clear"));
+    setStats({});
+    replaceAddress(null);
   }
 
   function searchView() {
@@ -414,6 +526,18 @@ export function DiscoverApp() {
   function rerun(patch: Partial<Filters>) {
     updateFilters(patch);
     if (geometry) void runSearch(geometry, selectedId);
+  }
+
+  function commitDates(next: { from: string; to: string }) {
+    const assessed = assessDateRange(next.from, next.to);
+    if (!assessed.complete) return;
+    updateFilters({ dates: next });
+    if (assessed.error) {
+      setStatus("error");
+      setError(assessed.error);
+      return;
+    }
+    if (geometryRef.current) void runSearch(geometryRef.current, selectedIdRef.current);
   }
 
   function adjustCloud(value: number, immediate: boolean) {
@@ -463,7 +587,8 @@ export function DiscoverApp() {
         id: crypto.randomUUID(),
         savedAt: new Date().toISOString(),
         kind: "imagery",
-        title: result.catalogLink ? result.providerName : result.sourceName,
+        title: sceneFavoriteTitle(result),
+        areaName: placeLabel,
         subtitle: result.catalogLink ? "Provider link" : `${result.acquiredLabel} · ${result.resolutionLabel}`,
         center: viewNow?.center ?? (geometry ? centroid(geometry) : view.center),
         zoom: viewNow?.zoom ?? view.zoom,
@@ -489,7 +614,7 @@ export function DiscoverApp() {
         id: crypto.randomUUID(),
         savedAt: new Date().toISOString(),
         kind: placeLabel ? "place" : "area",
-        title: placeLabel ?? "Saved area",
+        title: areaFavoriteTitle(placeLabel, geometry),
         subtitle: formatAreaKm2(areaKm2(geometry)),
         center: viewNow?.center ?? centroid(geometry),
         zoom: viewNow?.zoom ?? 11,
@@ -503,19 +628,71 @@ export function DiscoverApp() {
 
   function restoreFavorite(favorite: Favorite) {
     setPanelMode("results");
+    setPanelOpen(true);
+    if (favorite.kind === "imagery" && favorite.result) {
+      const result = favorite.result;
+      if (favorite.geometry) {
+        setAoiHeld(true);
+        setPlaceLabel(favorite.areaName ?? null);
+        rememberSearchKind("polygon", null);
+        mapRef.current?.fit(geometryBBox(favorite.geometry));
+        void runSearch(favorite.geometry, result.id);
+        return;
+      }
+      mapRef.current?.fly(favorite.center[0], favorite.center[1], favorite.zoom);
+      setResults((current) => [result, ...current.filter((item) => item.id !== result.id)]);
+      setSelectedId(result.id);
+      setPreviewHidden(false);
+      setPreviewFailed(false);
+      return;
+    }
     if (favorite.geometry) {
-      setAoiHeld(true);
-      setPlaceLabel(favorite.title);
+      setAoiHeld(favorite.kind !== "place");
+      const title = favorite.title === "Saved area" || favorite.title.toLowerCase() === "area" ? null : favorite.title;
+      setPlaceLabel(title);
+      rememberSearchKind(favorite.kind === "place" ? "area" : "polygon", null);
       mapRef.current?.fit(geometryBBox(favorite.geometry));
-      void runSearch(favorite.geometry, favorite.result?.id ?? null);
+      void runSearch(favorite.geometry, null);
       return;
     }
     mapRef.current?.fly(favorite.center[0], favorite.center[1], favorite.zoom);
-    if (favorite.result) {
-      setResults((current) => [favorite.result as ImageryResult, ...current.filter((result) => result.id !== favorite.result?.id)]);
-      setSelectedId(favorite.result.id);
-      setPanelOpen(true);
+  }
+
+  function addMeasurePoint(lng: number, lat: number) {
+    const live = measureLive.current;
+    if (live.mode === "point") {
+      setMeasurePoints([[lng, lat]]);
+      setMeasureFinished(true);
+      setMeasureCursor(null);
+      return;
     }
+    if (live.finished) {
+      setMeasurePoints([[lng, lat]]);
+      setMeasureFinished(false);
+      return;
+    }
+    setMeasurePoints((current) => [...current, [lng, lat]]);
+  }
+
+  function moveMeasure(lng: number, lat: number) {
+    const live = measureLive.current;
+    if (!live.open || live.finished || live.mode === "point") return;
+    setMeasureCursor([lng, lat]);
+  }
+
+  function finishMeasure() {
+    const live = measureLive.current;
+    if (live.mode === "distance" && live.points.length < 2) return;
+    if (live.mode === "area" && live.points.length < 3) return;
+    setMeasureFinished(true);
+    setMeasureCursor(null);
+  }
+
+  function clearMeasure() {
+    setMeasurePoints([]);
+    setMeasureCursor(null);
+    setMeasureFinished(false);
+    setMeasureOpen(false);
   }
 
   function openShare() {
@@ -565,13 +742,26 @@ export function DiscoverApp() {
     from: dates.from,
     to: dates.to,
   };
+  const clearById: Record<string, number | null> = {};
+  const ndviById: Record<string, number | null> = {};
+  for (const [id, value] of Object.entries(stats)) {
+    clearById[id] = value.clear;
+    ndviById[id] = value.ndvi;
+  }
   const selectedCandidate = findSelected(results, portalView, selectedId);
-  const selected = selectedCandidate && withinCloudLimit(selectedCandidate, cloud) ? selectedCandidate : null;
+  const selected = selectedCandidate && withinCloudLimit(selectedCandidate, cloud, clearById[selectedCandidate.id]) ? selectedCandidate : null;
+  const compareA = comparePair ? results.find((result) => result.id === comparePair[0]) ?? null : null;
+  const compareB = comparePair ? results.find((result) => result.id === comparePair[1]) ?? null : null;
+  const previewSource = compareA ?? selected;
   const downloadHref = selected ? fullFileHref(selected.assets) : null;
   const accountLink = selected ? sceneAccountLink(selected) : null;
-  const preview = !previewHidden && selected && !previewFailed ? previewFromResult(selected.preview, selected.bbox) : null;
+  const preview = !previewHidden && previewSource && !previewFailed ? scenePreview(previewSource, ndviOn) : null;
+  const comparePreview = compareB ? scenePreview(compareB, ndviOn) : null;
+  const measureData = measureOpen ? measureFeatures(measureMode, measurePoints, measureCursor, measureFinished) : null;
+  const measureText = measureOpen ? measureLabel(measureMode, measurePoints, measureCursor, measureFinished, distanceUnit, areaUnit) : null;
+  const measureAt = measureOpen ? measureAnchor(measureMode, measurePoints, measureCursor, measureFinished) : null;
   const footprints: MapFootprint[] = results
-    .filter((result) => result.footprint && withinCloudLimit(result, cloud))
+    .filter((result) => result.footprint && withinCloudLimit(result, cloud, clearById[result.id]))
     .map((result) => ({
       id: result.id,
       sourceId: result.sourceId,
@@ -617,7 +807,20 @@ export function DiscoverApp() {
             mapReady.current = true;
             consumeShare();
           }}
+          showAoi={aoiShown}
+          onHideAoi={() => setAoiShown(nextAoiShown("hide"))}
+          measureActive={measureOpen}
+          measureData={measureData}
+          measureLabel={measureText}
+          measureAnchor={measureAt}
+          onMeasurePoint={addMeasurePoint}
+          onMeasureCursor={moveMeasure}
+          onMeasureFinish={finishMeasure}
+          comparePreview={comparePreview}
+          swipe={swipe}
+          onSwipe={setSwipe}
           onPreviewError={() => setPreviewFailed(true)}
+          onNdviError={() => setNdviOn(false)}
         />
         <div className="pointer-events-none absolute top-3 left-3 z-20 flex w-[min(400px,calc(100vw-1.5rem))] flex-col items-start gap-2">
           <div className="pointer-events-auto w-full">
@@ -630,7 +833,28 @@ export function DiscoverApp() {
             onZoomOut={() => mapRef.current?.zoomOut()}
             onLocate={locate}
             onBasemap={setBasemap}
-            onToggleDraw={() => setDrawMode((value) => !value)}
+            onToggleDraw={() => {
+              setDrawMode((value) => !value);
+              setMeasureOpen(false);
+            }}
+            measureOpen={measureOpen}
+            measureMode={measureMode}
+            distanceUnit={distanceUnit}
+            areaUnit={areaUnit}
+            measureReadout={measureText}
+            onToggleMeasure={() => {
+              setMeasureOpen((open) => !open);
+              setDrawMode(false);
+            }}
+            onMeasureMode={(mode) => {
+              setMeasureMode(mode);
+              setMeasurePoints([]);
+              setMeasureCursor(null);
+              setMeasureFinished(false);
+            }}
+            onDistanceUnit={setDistanceUnit}
+            onAreaUnit={setAreaUnit}
+            onMeasureClear={clearMeasure}
             onFile={(file) => void chooseFile(file)}
             onCoordinates={chooseCoordinate}
             onFavorites={() => {
@@ -649,9 +873,13 @@ export function DiscoverApp() {
           </button>
           {geometry ? (
             <div className="glass pointer-events-auto flex max-w-full items-baseline gap-3 rounded-full px-3 py-2 text-sm leading-none">
-              <span className="min-w-0 truncate text-sm leading-none">
+              <button
+                type="button"
+                className="min-w-0 truncate bg-transparent p-0 text-left text-sm leading-none"
+                onClick={() => setAoiShown(nextAoiShown("show"))}
+              >
                 {areaChipLabel(searchKind, placeLabel, formatAreaKm2(areaKm2(geometry)))}
-              </span>
+              </button>
               <button type="button" className="shrink-0 bg-transparent p-0 text-sm font-medium leading-none text-blue" onClick={saveArea}>{areaSaved ? "Saved" : "Save"}</button>
               <button
                 type="button"
@@ -692,32 +920,49 @@ export function DiscoverApp() {
           <div className={`pointer-events-none absolute z-20 justify-center ${panelOpen ? "bottom-6 left-24 right-[424px] hidden md:flex" : "right-3 bottom-6 left-3 flex md:left-24"}`}>
             <div className="glass pointer-events-auto w-full max-w-[420px] rounded-3xl px-4 py-3">
               <div className="flex items-baseline gap-3">
-                <p className="text-2xl font-semibold tracking-tight">{selected.resolutionLabel}</p>
-                <p className="min-w-0 truncate text-sm text-muted">
+                <p className="max-w-[46%] shrink truncate text-2xl font-semibold tracking-tight">{overlayResolution(selected.resolutionLabel)}</p>
+                <p className="min-w-0 flex-1 truncate text-sm text-muted">
                   {CATALOG_BY_ID[selected.sourceId]?.label ?? selected.sourceName}
                   {selected.acquiredLabel ? ` · ${shortDate(selected.acquiredLabel)}` : ""}
                 </p>
               </div>
+              {ndviOn && NDVI_SOURCES.has(selected.sourceId) ? (
+                <div className="mt-2 flex items-center gap-2 text-xs text-muted">
+                  <span>-1</span>
+                  <span className="h-2 flex-1 rounded-full" style={{ background: "linear-gradient(90deg, #d7191c, #ffffbf, #1a9641)" }} />
+                  <span>1</span>
+                </div>
+              ) : null}
               {preview ? (
                 <label className="mt-2 block text-xs text-muted">
                   Opacity
                   <Slider thumbLabel="Opacity" value={[Math.round(opacity * 100)]} min={20} max={100} step={5} onValueChange={(value) => setOpacity((value[0] ?? 60) / 100)} />
                 </label>
               ) : null}
-              <div className="mt-3 grid grid-cols-3 items-baseline text-sm font-medium leading-none">
-                <button type="button" className="justify-self-start bg-transparent p-0 text-sm font-medium leading-none text-blue" onClick={() => setPreviewHidden((value) => !value)}>
+              <div className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-2 text-sm font-medium leading-none">
+                <button type="button" className="bg-transparent p-0 text-sm font-medium leading-none text-blue" onClick={() => setPreviewHidden((value) => !value)}>
                   {previewHidden ? "Show" : "Hide"}
                 </button>
+                {comparePair ? (
+                  <button type="button" className="bg-transparent p-0 text-sm font-medium leading-none text-blue" onClick={() => { setComparePair(null); setCompareArmed(null); }}>
+                    Exit
+                  </button>
+                ) : null}
+                {NDVI_SOURCES.has(selected.sourceId) ? (
+                  <button type="button" aria-pressed={ndviOn} className="bg-transparent p-0 text-sm font-medium leading-none text-blue" onClick={() => setNdviOn((value) => !value)}>
+                    NDVI
+                  </button>
+                ) : null}
                 {downloadHref ? (
-                  <a className="justify-self-center text-sm font-medium leading-none text-blue" href={downloadHref} download>
+                  <a className="text-sm font-medium leading-none text-blue" href={downloadHref} download>
                     Download
                   </a>
-                ) : <span />}
+                ) : null}
                 {accountLink ? (
-                  <a className="justify-self-end text-sm font-medium leading-none text-blue" href={accountLink.href} target="_blank" rel="noreferrer">
+                  <a className="text-sm font-medium leading-none text-blue" href={accountLink.href} target="_blank" rel="noreferrer">
                     {accountLink.label}
                   </a>
-                ) : <span />}
+                ) : null}
               </div>
             </div>
           </div>
@@ -743,9 +988,13 @@ export function DiscoverApp() {
               center={portalView.center}
               zoom={view.zoom}
               geometry={geometry}
-              pointSearch={searchKind === "point"}
               onClose={() => setPanelOpen(false)}
               onSelect={(id) => {
+                if (id && compareArmed && id !== compareArmed) {
+                  setComparePair([compareArmed, id]);
+                  setCompareArmed(null);
+                  setSwipe(50);
+                }
                 setSelectedId(id);
                 setPreviewHidden(false);
                 setPreviewFailed(false);
@@ -759,7 +1008,7 @@ export function DiscoverApp() {
               onAccess={setAccess}
               onSort={setSort}
               onSourceFocus={setSourceFocus}
-              onDates={(next) => rerun({ dates: next })}
+              onDates={commitDates}
               onCloud={adjustCloud}
               onToggleSource={toggleSource}
               onToggleFootprints={() => setShowFootprints((value) => !value)}
@@ -769,6 +1018,30 @@ export function DiscoverApp() {
               onRestoreFavorite={restoreFavorite}
               onOpenSources={() => setSourcesOpen(true)}
               areaSaved={areaSaved}
+              clearById={clearById}
+              ndviById={ndviById}
+              flightText={flightText}
+              flightWindow={flightWindow}
+              onFlightText={setFlightText}
+              onFlightWindow={(value) => setFlightWindow(Math.max(0, Math.min(30, Number.isFinite(value) ? Math.round(value) : 3)))}
+              ndviOn={ndviOn}
+              onToggleNdvi={() => setNdviOn((value) => !value)}
+              compareArmed={compareArmed === selected?.id}
+              onCompare={() => {
+                if (!selected) return;
+                if (comparePair) {
+                  setComparePair(null);
+                  setCompareArmed(null);
+                  return;
+                }
+                setCompareArmed((current) => (current === selected.id ? null : selected.id));
+              }}
+              onChartSelect={(id) => {
+                setSelectedId(id);
+                setPreviewHidden(false);
+                setPreviewFailed(false);
+                setPanelOpen(true);
+              }}
             />
           </div>
         ) : results.length > 0 ? (
@@ -802,6 +1075,21 @@ function mergeResults(current: ImageryResult[], incoming: ImageryResult[]): Imag
   const merged = new Map(current.map((result) => [result.id, result]));
   for (const result of incoming) merged.set(result.id, result);
   return [...merged.values()];
+}
+
+function scenePreview(result: ImageryResult, ndvi: boolean) {
+  if (ndvi && NDVI_SOURCES.has(result.sourceId) && result.bbox) {
+    return {
+      type: "image" as const,
+      path: `/api/imagery/ndvi?source=${encodeURIComponent(result.sourceId)}&item=${encodeURIComponent(result.itemId)}`,
+      bbox: result.bbox,
+    };
+  }
+  return previewFromResult(result.preview, result.bbox);
+}
+
+function overlayResolution(label: string): string {
+  return label.replace(/\s+range\s+·.*$/, "");
 }
 
 function shortDate(label: string): string {

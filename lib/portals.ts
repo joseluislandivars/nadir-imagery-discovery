@@ -63,6 +63,7 @@ export function sceneAccountLink(result: {
   sourceId: string;
   bbox: BBox | null;
   acquiredAt: string | null;
+  itemId?: string | null;
 }): { href: string; label: string } | null {
   const acquired = day(result.acquiredAt);
   const target: PortalTarget = {
@@ -84,10 +85,12 @@ export function sceneAccountLink(result: {
     const center = target.center;
     if (!center) return null;
     const zoom = zoomForBounds(target.bbox ?? null, 16);
-    return {
-      href: `https://map.openaerialmap.org/#/${zoom}/${center[1].toFixed(5)}/${center[0].toFixed(5)}`,
-      label: "OpenAerialMap",
-    };
+    const url = new URL("https://imagery.hotosm.org/browse");
+    url.searchParams.set("lat", center[1].toFixed(5));
+    url.searchParams.set("lon", center[0].toFixed(5));
+    url.searchParams.set("zoom", String(zoom));
+    if (result.itemId && /^[a-f0-9]{24}$/.test(result.itemId)) url.searchParams.set("selected_id", result.itemId);
+    return { href: url.toString(), label: "OpenAerialMap" };
   }
   return null;
 }

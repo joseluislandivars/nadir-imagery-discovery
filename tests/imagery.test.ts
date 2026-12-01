@@ -8,7 +8,7 @@ import { attachmentFilename, contentDisposition, isAllowedDownloadUrl, openAllow
 import { CATALOGS } from "@/lib/catalog";
 import { AreaError, areaKm2, bboxPolygon, boxAround, coveragePercent, geometriesIntersect, geometryBBox, geometryContainsPoint, interpretQuery, pointSearchGeometry, validateAndCleanGeometry } from "@/lib/geo";
 import { eventToResult, eventsOverlapping, type MaxarEvent } from "@/lib/maxar";
-import { oamToResult } from "@/lib/oam";
+import { oamOriginalHref, oamRecordFromPayload, oamToResult } from "@/lib/oam";
 import { photonToPlace } from "@/lib/photon";
 import { readShare, writeShare } from "@/lib/share";
 import { stacItemToResult, type StacFeature, type StacSourceProfile } from "@/lib/stac";
@@ -223,6 +223,51 @@ describe("catalog normalization", () => {
     expect(result?.extras.find((row) => row.label === "File type")?.value).toBe("GeoTIFF");
   });
 
+  it("keeps one HLS band download and a Copernicus DEM tile", () => {
+    const hls = stacItemToResult(
+      { ...profile, sourceId: "hls", sourceName: "HLS", collectionId: "hls2-s30", fallbackResolutionMeters: 30, downloads: "signed", hostLabel: "Planetary Computer", preview: "tiles", fullAsset: "B04" },
+      {
+        id: "HLS.S30.T10SEG.2024169T184919.v2.0",
+        bbox: [-123, 36.95, -121.75, 37.95],
+        properties: { datetime: "2024-06-17T19:04:12Z", "eo:cloud_cover": 7 },
+        assets: {
+          B04: { href: "https://hls2euwest.blob.core.windows.net/hls2/B04.tif", type: "image/tiff" },
+          B03: { href: "https://hls2euwest.blob.core.windows.net/hls2/B03.tif", type: "image/tiff" },
+        },
+      },
+    );
+    expect(hls?.cloudCover).toBe(7);
+    expect(hls?.resolutionMeters).toBe(30);
+    expect(hls?.preview.type).toBe("tiles");
+    expect(fullFileHref(hls?.assets ?? [])).toContain("asset=b04");
+    expect(hls?.externalUrl).toContain("/collections/hls2-s30/items/");
+    const dem = stacItemToResult(
+      {
+        ...profile,
+        sourceId: "copernicus-dem",
+        sourceName: "Copernicus DEM",
+        collectionId: "cop-dem-glo-30",
+        cloudApplicable: false,
+        showTime: false,
+        downloads: "signed",
+        preview: "tiles",
+        fullAsset: "data",
+        fallbackResolutionMeters: 30,
+      },
+      {
+        id: "Copernicus_DSM_COG_10_N37_00_W123_00_DEM",
+        bbox: [-123, 37, -122, 38],
+        properties: { datetime: "2021-04-22T00:00:00Z", gsd: 30 },
+        assets: { data: { href: "https://elevationeuwest.blob.core.windows.net/copernicus-dem/tile.tif", type: "image/tiff" } },
+      },
+    );
+    expect(dem?.cloudLabel).toBe("Not applicable");
+    expect(dem?.resolutionLabel).toBe("30 m");
+    expect(dem?.acquiredLabel).toContain("2021");
+    expect(dem?.preview.type).toBe("tiles");
+    expect(fullFileHref(dem?.assets ?? [])).toContain("asset=data");
+  });
+
   it("reads NAIP tile metadata and Sentinel-1 radar rows", () => {
     const naip = stacItemToResult(
       { ...profile, sourceId: "naip", providerName: "USDA", sourceName: "NAIP", collectionId: "naip", cloudApplicable: false },
@@ -370,8 +415,18 @@ describe("catalog normalization", () => {
       bbox: [-63.16237, -17.72636, -63.15929, -17.72424],
     });
     expect(aerial?.label).toBe("OpenAerialMap");
-    expect(aerial?.href).toContain("map.openaerialmap.org/#/");
-    expect(aerial?.href).toContain("-17.72530");
+    expect(aerial?.href).toContain("https://imagery.hotosm.org/browse?");
+    expect(aerial?.href).toContain("lat=-17.72530");
+    expect(aerial?.href).toContain("lon=-63.16083");
+    expect(aerial?.href).not.toContain("selected_id");
+    const selected = sceneAccountLink({
+      ...scene("oam", { resolutionMeters: 0.08, cloudCover: null, acquiredAt: "2024-10-10T00:00:00Z" }),
+      sourceId: "aerial",
+      itemId: "676e2c29a57d08000148d1c6",
+      bbox: [-74.043735, 4.761916, -74.041798, 4.763581],
+    });
+    expect(selected?.href).toContain("selected_id=676e2c29a57d08000148d1c6");
+    expect(selected?.href).toContain("lat=4.76275");
   });
 
   it("sorts unknown resolution and cloud after measured scenes", () => {
@@ -381,24 +436,6 @@ describe("catalog normalization", () => {
     expect(visibleScenes([unknown, coarse, sharp], "all", null, "sharpest").map((item) => item.id)).toEqual(["a", "c", "b"]);
     expect(visibleScenes([unknown, coarse, sharp], "all", null, "clearest").map((item) => item.id)).toEqual(["c", "a", "b"]);
     expect(visibleScenes([sharp], "paid", null, "newest")).toEqual([]);
-  });
-
-  it("sorts overlap by how much of the search area a footprint covers", () => {
-    const search = bboxPolygon([0, 0, 2, 2]);
-    const full = { ...scene("full", { resolutionMeters: 30, cloudCover: 10, acquiredAt: "2020-01-01T00:00:00Z" }), footprint: bboxPolygon([0, 0, 2, 2]) };
-    const half = { ...scene("half", { resolutionMeters: 0.5, cloudCover: 0, acquiredAt: "2026-01-01T00:00:00Z" }), footprint: bboxPolygon([0, 0, 1, 2]) };
-    const none = { ...scene("none", { resolutionMeters: 1, cloudCover: 0, acquiredAt: "2026-06-01T00:00:00Z" }), footprint: bboxPolygon([5, 5, 6, 6]) };
-    expect(visibleScenes([half, none, full], "all", null, "overlap", 100, { geometry: search, point: false }).map((item) => item.id)).toEqual([
-      "full",
-      "half",
-      "none",
-    ]);
-    expect(coveragePercent(search, full.footprint)).toBeGreaterThan(95);
-    expect(coveragePercent(search, half.footprint)).toBeGreaterThan(40);
-    expect(coveragePercent(search, half.footprint)).toBeLessThan(60);
-    const fine = scene("fine", { resolutionMeters: 0.6, cloudCover: 20, acquiredAt: "2020-01-01T00:00:00Z" });
-    const coarse = scene("coarse", { resolutionMeters: 30, cloudCover: 0, acquiredAt: "2026-01-01T00:00:00Z" });
-    expect(visibleScenes([coarse, fine], "all", null, "overlap", 100, { geometry: null, point: true }).map((item) => item.id)).toEqual(["fine", "coarse"]);
   });
 
   it("keeps a coordinate only when the footprint contains it, and a polygon only when it truly intersects", () => {
@@ -428,13 +465,15 @@ describe("catalog normalization", () => {
       optical("ls-40-1", "landsat", 40.1),
       optical("ls-73", "landsat", 73),
       optical("ls-unknown", "landsat", null),
+      optical("hls-9", "hls", 9),
+      optical("hls-40", "hls", 40),
       optical("naip", "naip", null),
       optical("s1", "sentinel-1", null),
     ];
     const ids = (max: number) => visibleScenes(scenes, "all", null, "newest", max).map((item) => item.id).sort();
     expect(ids(0)).toEqual(["clear", "ls-unknown", "naip", "s1"]);
-    expect(ids(10)).toEqual(["clear", "ls-unknown", "naip", "s1", "s2-10", "s2-8"]);
-    expect(ids(40)).toEqual(["clear", "ls-40", "ls-unknown", "naip", "s1", "s2-10", "s2-15", "s2-8"]);
+    expect(ids(10)).toEqual(["clear", "hls-9", "ls-unknown", "naip", "s1", "s2-10", "s2-8"]);
+    expect(ids(40)).toEqual(["clear", "hls-40", "hls-9", "ls-40", "ls-40-1", "ls-unknown", "naip", "s1", "s2-10", "s2-15", "s2-8"]);
     expect(ids(100)).toEqual(scenes.map((item) => item.id).sort());
   });
 
@@ -578,6 +617,24 @@ describe("open aerial, maxar, and geocoding", () => {
     expect(odd?.resolutionMeters).toBeNull();
     expect(odd?.resolutionLabel).toBe("Not provided");
     expect(oamToResult({ title: "No box", gsd: 1 })).toBeNull();
+    const plaza = oamToResult({
+      _id: "676e2c29a57d08000148d1c6",
+      title: "Plaza Norte",
+      uuid: "https://oin-hotosm-temp.s3.us-east-1.amazonaws.com/676e2a0ba57d08000148d1c4/0/676e2a0ba57d08000148d1c5.tif",
+      bbox: [-74.043735, 4.761916, -74.041798, 4.763581],
+      properties: { url: "s3://oin-hotosm/676e2a0ba57d08000148d1c4/0/676e2a0ba57d08000148d1c5.tif" },
+    });
+    expect(plaza?.warnings).toEqual([]);
+    expect(plaza?.assets.find((asset) => asset.role === "full")?.downloadPath).toContain(
+      "/api/download?source=aerial&item=676e2c29a57d08000148d1c6&asset=original",
+    );
+    expect(oamToResult({ title: "Bare", bbox: [-1, 0, 1, 1] })?.warnings).toEqual([]);
+    expect(oamOriginalHref({ properties: { url: "s3://oin-hotosm/a/b.tif" } })).toBe(
+      "https://oin-hotosm-prod.s3.us-east-1.amazonaws.com/a/b.tif",
+    );
+    expect(oamRecordFromPayload({ results: { uuid: "https://oin-hotosm-temp.s3.us-east-1.amazonaws.com/a.tif" } })?.uuid).toContain(
+      "oin-hotosm-temp",
+    );
   });
 
   it("matches Maxar open-data events by extent and date, not as measured scenes", () => {
@@ -601,7 +658,8 @@ describe("open aerial, maxar, and geocoding", () => {
     const result = eventToResult(event);
     expect(result.resolutionMeters).toBeNull();
     expect(result.resolutionLabel).toBe("About 0.30–0.50 m");
-    expect(result.preview.type).toBe("none");
+    expect(result.preview.type).toBe("tiles");
+    expect(result.extras.find((row) => row.label === "Event start")?.value).toBe("Dec 10, 2025, 12:00 AM UTC");
     expect(result.needsOwnAccount).toBe(false);
     expect(result.priceKind).toBe("free");
   });
@@ -619,6 +677,8 @@ describe("open aerial, maxar, and geocoding", () => {
 describe("source order", () => {
   it("lists every catalog alphabetically by its display name", () => {
     expect(CATALOGS.filter((catalog) => catalog.searchable).map((catalog) => catalog.label)).toEqual([
+      "Copernicus DEM",
+      "HLS",
       "Landsat",
       "Maxar Open Data",
       "NAIP",
@@ -654,6 +714,10 @@ describe("provider URLs", () => {
 
   it("streams a download only from an allowlisted host and names the file", async () => {
     expect(isAllowedDownloadUrl("https://sentinel-cogs.s3.us-west-2.amazonaws.com/scene.tif")).toBe(true);
+    expect(isAllowedDownloadUrl("https://oin-hotosm-temp.s3.us-east-1.amazonaws.com/scene.tif")).toBe(true);
+    expect(isAllowedDownloadUrl("https://oin-hotosm-prod.s3.us-east-1.amazonaws.com/scene.tif")).toBe(true);
+    expect(isAllowedDownloadUrl("https://hls2euwest.blob.core.windows.net/hls2/scene.tif")).toBe(true);
+    expect(isAllowedDownloadUrl("https://elevationeuwest.blob.core.windows.net/copernicus-dem/scene.tif")).toBe(true);
     expect(isAllowedDownloadUrl("https://example.com/scene.tif")).toBe(false);
     expect(isAllowedDownloadUrl("http://sentinel-cogs.s3.us-west-2.amazonaws.com/scene.tif")).toBe(false);
     expect(isAllowedDownloadUrl("https://user:pass@sentinel-cogs.s3.us-west-2.amazonaws.com/scene.tif")).toBe(false);

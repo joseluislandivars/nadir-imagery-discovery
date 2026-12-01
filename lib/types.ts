@@ -138,6 +138,8 @@ export type Favorite = {
   zoom: number;
   geometry: AreaGeometry | null;
   result: ImageryResult | null;
+  /** Place or file name stored with a scene, so restoring the scene does not rename the area. */
+  areaName?: string | null;
 };
 
 export type ShareState = {
@@ -157,7 +159,7 @@ export type ShareState = {
 };
 
 export type AccessFilter = "all" | "free" | "paid";
-export type ResultSort = "newest" | "sharpest" | "overlap" | "clearest";
+export type ResultSort = "newest" | "sharpest" | "clearest";
 
 export type SearchMatch = "area" | "point" | "polygon";
 export type BasemapId = "satellite" | "cloudless" | "streets" | "none";

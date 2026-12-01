@@ -1,16 +1,16 @@
-import { coveragePercent } from "@/lib/geo";
-import type { AccessFilter, AreaGeometry, ImageryResult, ResultSort } from "@/lib/types";
+import { passesCloud } from "@/lib/analysis";
+import type { AccessFilter, ImageryResult, ResultSort } from "@/lib/types";
 
-const CLOUD_LIMITED = new Set(["sentinel-2", "landsat"]);
+const CLOUD_LIMITED = new Set(["sentinel-2", "landsat", "hls"]);
 
 export function sceneResults(results: ImageryResult[]): ImageryResult[] {
   return results.filter((result) => !result.catalogLink);
 }
 
-/** Sentinel-2 and Landsat scenes above the limit drop out. Missing cloud values and other catalogs stay. */
-export function withinCloudLimit(result: ImageryResult, cloudMax: number): boolean {
-  if (!CLOUD_LIMITED.has(result.sourceId) || result.cloudCover == null) return true;
-  return result.cloudCover <= cloudMax;
+/** Sentinel-2, Landsat, and HLS use AOI clear percent when it is known, otherwise the scene cloud. Sentinel-1 and DEM stay. */
+export function withinCloudLimit(result: ImageryResult, cloudMax: number, aoiClear?: number | null): boolean {
+  if (!CLOUD_LIMITED.has(result.sourceId)) return true;
+  return passesCloud(result, cloudMax, aoiClear);
 }
 
 export function visibleScenes(
@@ -19,20 +19,16 @@ export function visibleScenes(
   sourceId: string | null,
   sort: ResultSort,
   cloudMax = 100,
-  overlap?: { geometry: AreaGeometry | null; point: boolean },
+  clearById?: Record<string, number | null | undefined>,
 ): ImageryResult[] {
   const scenes = sceneResults(results).filter((result) => {
-    if (!withinCloudLimit(result, cloudMax)) return false;
+    if (!withinCloudLimit(result, cloudMax, clearById?.[result.id])) return false;
     if (sourceId && result.sourceId !== sourceId) return false;
     if (access === "free") return result.priceKind === "free";
     if (access === "paid") return result.priceKind === "quote" || result.priceKind === "subscription";
     return true;
   });
-  const coverage =
-    sort === "overlap" && overlap && !overlap.point && overlap.geometry
-      ? new Map(scenes.map((scene) => [scene.id, coveragePercent(overlap.geometry as AreaGeometry, scene.footprint)]))
-      : null;
-  return scenes.sort((a, b) => compareScenes(a, b, sort, coverage));
+  return scenes.sort((a, b) => compareScenes(a, b, sort));
 }
 
 /** Footprints stay off until asked. The selected scene can still outline. */
@@ -41,17 +37,8 @@ export function mapFootprints<T extends { selected: boolean }>(footprints: T[], 
   return footprints.filter((footprint) => footprint.selected);
 }
 
-function compareScenes(
-  a: ImageryResult,
-  b: ImageryResult,
-  sort: ResultSort,
-  coverage: Map<string, number> | null,
-): number {
-  if (sort === "overlap" && coverage) {
-    const covered = (coverage.get(b.id) ?? 0) - (coverage.get(a.id) ?? 0);
-    if (covered !== 0) return covered;
-  }
-  if (sort === "sharpest" || sort === "overlap") {
+function compareScenes(a: ImageryResult, b: ImageryResult, sort: ResultSort): number {
+  if (sort === "sharpest") {
     const resolution = (a.resolutionMeters ?? Number.POSITIVE_INFINITY) - (b.resolutionMeters ?? Number.POSITIVE_INFINITY);
     if (resolution !== 0) return resolution;
   }

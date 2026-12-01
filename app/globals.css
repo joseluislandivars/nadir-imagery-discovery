@@ -103,6 +103,47 @@ summary:focus-visible,
   pointer-events: none;
 }
 
+.aoi-close {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  color: #1d1d1f;
+  font: 500 14px/22px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  padding: 0;
+}
+
+.aoi-swipe {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 16px;
+  margin-left: -8px;
+  cursor: ew-resize;
+  touch-action: none;
+  background: linear-gradient(to right, transparent 7px, #ffffff 7px, #ffffff 9px, transparent 9px);
+}
+
+.measure-readout {
+  pointer-events: none;
+}
+
+.measure-readout span {
+  display: block;
+  padding: 6px 10px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.08),
+    0 12px 40px rgba(0, 0, 0, 0.16);
+  color: #1d1d1f;
+  font: 500 14px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  white-space: pre;
+}
+
 .location-pin span {
   display: block;
   padding: 2px 7px;

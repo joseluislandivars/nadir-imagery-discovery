@@ -1,12 +1,15 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ExternalLink, Star, X } from "lucide-react";
 import { CATALOGS, CATALOG_BY_ID, catalogColor } from "@/lib/catalog";
+import { favoriteHeading } from "@/lib/favorites";
 import { cn } from "@/lib/cn";
 import { formatAreaKm2 } from "@/lib/format";
 import { areaKm2 } from "@/lib/geo";
 import { buildCommercialCards } from "@/lib/commercial";
 import { sceneAccountLink } from "@/lib/portals";
+import { CLOUD_FREE_SOURCES, NDVI_SOURCES, flightPicks, gapLabel, parseFlightDates } from "@/lib/analysis";
 import { visibleScenes, withinCloudLimit } from "@/lib/view-results";
 import type { AccessFilter, AreaGeometry, Favorite, ImageryResult, ResultSort, SourceStatus } from "@/lib/types";
 import { Slider } from "@/components/ui/slider";
@@ -30,7 +33,6 @@ export function ResultsPanel({
   center,
   zoom,
   geometry,
-  pointSearch,
   onClose,
   onSelect,
   onAccess,
@@ -46,6 +48,17 @@ export function ResultsPanel({
   onRestoreFavorite,
   onOpenSources,
   areaSaved,
+  clearById,
+  ndviById,
+  flightText,
+  flightWindow,
+  onFlightText,
+  onFlightWindow,
+  ndviOn,
+  onToggleNdvi,
+  compareArmed,
+  onCompare,
+  onChartSelect,
 }: {
   mode: "results" | "favorites";
   status: "idle" | "loading" | "ready" | "error";
@@ -65,7 +78,6 @@ export function ResultsPanel({
   center: [number, number] | null;
   zoom: number | null;
   geometry: AreaGeometry | null;
-  pointSearch: boolean;
   onClose: () => void;
   onSelect: (id: string | null) => void;
   onAccess: (value: AccessFilter) => void;
@@ -81,14 +93,58 @@ export function ResultsPanel({
   onRestoreFavorite: (favorite: Favorite) => void;
   onOpenSources: () => void;
   areaSaved: boolean;
+  clearById: Record<string, number | null | undefined>;
+  ndviById: Record<string, number | null | undefined>;
+  flightText: string;
+  flightWindow: number;
+  onFlightText: (value: string) => void;
+  onFlightWindow: (value: number) => void;
+  ndviOn: boolean;
+  onToggleNdvi: () => void;
+  compareArmed: boolean;
+  onCompare: () => void;
+  onChartSelect: (id: string) => void;
 }) {
   const handoffs = buildCommercialCards({ center, zoom, geometry, from: dates.from, to: dates.to });
   const selectedCandidate =
     results.find((result) => result.id === selectedId) ??
     handoffs.find((result) => result.id === selectedId) ??
     null;
-  const selected = selectedCandidate && withinCloudLimit(selectedCandidate, cloud) ? selectedCandidate : null;
-  const scenes = visibleScenes(results, access, sourceFocus, sort, cloud, { geometry, point: pointSearch });
+  const flights = parseFlightDates(flightText);
+  const selected = selectedCandidate && withinCloudLimit(selectedCandidate, cloud, clearById[selectedCandidate.id]) ? selectedCandidate : null;
+  const cloudScenes = visibleScenes(results, access, sourceFocus, sort, cloud, clearById);
+  const picks = flights.length ? flightPicks(cloudScenes, flights, flightWindow, clearById, cloud) : [];
+  const gapById = new Map<string, number>();
+  for (const pick of picks) {
+    const current = gapById.get(pick.resultId);
+    if (current == null || Math.abs(pick.gapDays) < Math.abs(current)) gapById.set(pick.resultId, pick.gapDays);
+  }
+  const pickedIds = new Set(picks.map((pick) => pick.resultId));
+  const scenes = flights.length ? cloudScenes.filter((result) => pickedIds.has(result.id)).sort((a, b) => Math.abs(gapById.get(a.id) ?? 99) - Math.abs(gapById.get(b.id) ?? 99)) : cloudScenes;
+  const ndviPoints = geometry
+    ? cloudScenes
+        .filter((result) => NDVI_SOURCES.has(result.sourceId) && ndviById[result.id] != null)
+        .map((result) => ({ id: result.id, at: result.acquiredAt ? Date.parse(result.acquiredAt) : 0, ndvi: ndviById[result.id] as number }))
+        .filter((point) => Number.isFinite(point.at) && Number.isFinite(point.ndvi))
+        .sort((a, b) => a.at - b.at)
+    : [];
+  const cloudOff = CLOUD_FREE_SOURCES.has(sourceFocus ?? "");
+  const [draftDates, setDraftDates] = useState(dates);
+  const dateTimer = useRef<number | null>(null);
+  useEffect(() => {
+    setDraftDates(dates);
+  }, [dates.from, dates.to]);
+  useEffect(() => {
+    return () => {
+      if (dateTimer.current != null) window.clearTimeout(dateTimer.current);
+    };
+  }, []);
+  function editDates(next: { from: string; to: string }) {
+    setDraftDates(next);
+    if (dateTimer.current != null) window.clearTimeout(dateTimer.current);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(next.from) || !/^\d{4}-\d{2}-\d{2}$/.test(next.to)) return;
+    dateTimer.current = window.setTimeout(() => onDates(next), 450);
+  }
   const showHandoffs = sourceFocus == null || !CATALOG_BY_ID[sourceFocus]?.searchable;
   const accountCards = showHandoffs && access !== "paid" ? handoffs.filter((result) => result.priceKind === "free") : [];
   const quoteCards = showHandoffs && access !== "free" ? handoffs.filter((result) => result.priceKind === "quote") : [];
@@ -124,6 +180,12 @@ export function ResultsPanel({
           <Detail
             result={selected}
             saved={favorites.some((favorite) => favorite.result?.id === selected.id)}
+            clear={clearById[selected.id]}
+            gap={gapById.has(selected.id) ? gapLabel(gapById.get(selected.id) ?? 0) : null}
+            ndviOn={ndviOn}
+            compareArmed={compareArmed}
+            onToggleNdvi={onToggleNdvi}
+            onCompare={onCompare}
             onSave={() => onSaveResult(selected)}
           />
         ) : (
@@ -151,14 +213,14 @@ export function ResultsPanel({
             <div className="mt-2 grid grid-cols-2 gap-2">
               <label className="text-xs text-muted">
                 From
-                <input type="date" value={dates.from} max={dates.to} onChange={(event) => { if (event.target.value) onDates({ ...dates, from: event.target.value }); }} className="mt-1 h-9 w-full rounded-lg border border-black/10 bg-white px-2 text-sm text-ink" />
+                <input type="date" value={draftDates.from} max={draftDates.to} onChange={(event) => { if (event.target.value) editDates({ ...draftDates, from: event.target.value }); }} className="mt-1 h-9 w-full rounded-lg border border-black/10 bg-white px-2 text-sm text-ink" />
               </label>
               <label className="text-xs text-muted">
                 To
-                <input type="date" value={dates.to} min={dates.from} onChange={(event) => { if (event.target.value) onDates({ ...dates, to: event.target.value }); }} className="mt-1 h-9 w-full rounded-lg border border-black/10 bg-white px-2 text-sm text-ink" />
+                <input type="date" value={draftDates.to} min={draftDates.from} onChange={(event) => { if (event.target.value) editDates({ ...draftDates, to: event.target.value }); }} className="mt-1 h-9 w-full rounded-lg border border-black/10 bg-white px-2 text-sm text-ink" />
               </label>
             </div>
-            <label className="mt-3 block text-xs text-muted">
+            <label className={cn("mt-3 block text-xs text-muted", cloudOff && "pointer-events-none opacity-40")}>
               Cloud cover up to {cloud}%
               <Slider
                 thumbLabel="Maximum cloud cover"
@@ -166,18 +228,30 @@ export function ResultsPanel({
                 min={0}
                 max={100}
                 step={5}
+                disabled={cloudOff}
                 onValueChange={(value) => onCloud(value[0] ?? cloud, false)}
                 onValueCommit={(value) => onCloud(value[0] ?? cloud, true)}
                 className="mt-2"
               />
             </label>
+            <div className="mt-3 grid grid-cols-[1fr_4.5rem] gap-2">
+              <label className="text-xs text-muted">
+                Flights
+                <input value={flightText} onChange={(event) => onFlightText(event.target.value)} className="mt-1 h-9 w-full rounded-lg border border-black/10 bg-white px-2 text-sm text-ink" />
+              </label>
+              <label className="text-xs text-muted">
+                ± days
+                <input type="number" min={0} max={30} value={flightWindow} onChange={(event) => onFlightWindow(Number(event.target.value))} className="mt-1 h-9 w-full rounded-lg border border-black/10 bg-white px-2 text-sm text-ink" />
+              </label>
+            </div>
+            <input aria-label="Flight date" type="date" onChange={(event) => { if (event.target.value) onFlightText(flightText ? `${flightText}, ${event.target.value}` : event.target.value); event.currentTarget.value = ""; }} className="mt-2 h-9 w-full rounded-lg border border-black/10 bg-white px-2 text-sm text-ink" />
+            {ndviPoints.length > 0 ? <NdviChart points={ndviPoints} onSelect={onChartSelect} /> : null}
             <div className="mt-3 flex items-center gap-2">
               <label className="text-xs text-muted">
                 Sort
                 <select value={sort} onChange={(event) => onSort(event.target.value as ResultSort)} className="mt-1 h-9 rounded-lg border border-black/10 bg-white px-2 text-sm text-ink">
                   <option value="newest">Date, newest</option>
                   <option value="sharpest">Resolution, finest</option>
-                  <option value="overlap">Overlap</option>
                   <option value="clearest">Cloud cover, clearest</option>
                 </select>
               </label>
@@ -201,7 +275,7 @@ export function ResultsPanel({
               <div className="grid gap-1">
                 {CATALOGS.filter((catalog) => catalog.searchable).map((catalog) => {
                   const statusRow = sources.find((source) => source.id === catalog.id);
-                  const count = results.filter((result) => result.sourceId === catalog.id && withinCloudLimit(result, cloud)).length;
+                  const count = scenes.filter((result) => result.sourceId === catalog.id).length;
                   const enabled = enabledSources.includes(catalog.id);
                   return (
                     <div
@@ -245,7 +319,7 @@ export function ResultsPanel({
             <div className="mt-3">
               {status === "loading" ? <Skeleton /> : null}
               {status === "error" && error ? <p className="rounded-xl bg-[#fff4f2] px-3 py-2 text-sm text-[#9f2d20]">{error}</p> : null}
-              {status !== "loading" && access !== "paid" && scenes.length === 0 ? (
+              {status !== "loading" && !error && access !== "paid" && scenes.length === 0 ? (
                 <p className="rounded-xl bg-black/[0.04] px-3 py-3 text-sm text-muted">
                   No scenes. Widen the dates or the area.
                 </p>
@@ -317,7 +391,27 @@ function SceneRowBody({ result }: { result: ImageryResult }) {
   );
 }
 
-function Detail({ result, saved, onSave }: { result: ImageryResult; saved: boolean; onSave: () => void }) {
+function Detail({
+  result,
+  saved,
+  clear,
+  gap,
+  ndviOn,
+  compareArmed,
+  onToggleNdvi,
+  onCompare,
+  onSave,
+}: {
+  result: ImageryResult;
+  saved: boolean;
+  clear: number | null | undefined;
+  gap: string | null;
+  ndviOn: boolean;
+  compareArmed: boolean;
+  onToggleNdvi: () => void;
+  onCompare: () => void;
+  onSave: () => void;
+}) {
   const download = result.assets.find((asset) => asset.role === "full" && (asset.downloadPath || asset.href));
   const account = sceneAccountLink(result);
   const footprint = result.footprint ? formatAreaKm2(areaKm2(result.footprint)) : null;
@@ -325,6 +419,8 @@ function Detail({ result, saved, onSave }: { result: ImageryResult; saved: boole
     ["Date", result.acquiredLabel],
     ["Resolution", result.resolutionLabel],
     ["Cloud", result.cloudLabel],
+    ...(clear != null ? [["AOI clear %", `${Math.round(clear)}%`] as [string, string]] : []),
+    ...(gap ? [["Date gap", gap] as [string, string]] : []),
     ["License", result.licenseName ?? "Not provided"],
     ["Area", footprint ?? "Not provided"],
     ...result.extras.map((extra): [string, string] => [extra.label, extra.value]),
@@ -361,6 +457,14 @@ function Detail({ result, saved, onSave }: { result: ImageryResult; saved: boole
         <p key={warning} className="mt-2 rounded-xl bg-[#fff8eb] px-3 py-2 text-xs text-[#8a5a00]">{warning}</p>
       ))}
       <div className="mt-3 grid gap-2">
+        {NDVI_SOURCES.has(result.sourceId) ? (
+          <button type="button" aria-pressed={ndviOn} onClick={onToggleNdvi} className={cn("inline-flex h-10 items-center justify-center rounded-full border border-black/10 text-sm font-medium", ndviOn && "border-blue text-blue")}>
+            NDVI
+          </button>
+        ) : null}
+        <button type="button" aria-pressed={compareArmed} onClick={onCompare} className={cn("inline-flex h-10 items-center justify-center rounded-full border border-black/10 text-sm font-medium", compareArmed && "border-blue text-blue")}>
+          Compare
+        </button>
         {download ? <AssetLinkButton asset={download} /> : null}
         {result.catalogLink && result.externalUrl ? (
           <a className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-medium" href={result.externalUrl} target="_blank" rel="noreferrer">
@@ -372,6 +476,27 @@ function Detail({ result, saved, onSave }: { result: ImageryResult; saved: boole
           {saved ? "Saved scene" : "Save scene"}
         </button>
       </div>
+    </div>
+  );
+}
+
+function NdviChart({ points, onSelect }: { points: { id: string; at: number; ndvi: number }[]; onSelect: (id: string) => void }) {
+  const width = 320;
+  const height = 96;
+  const min = Math.min(...points.map((point) => point.ndvi), 0);
+  const max = Math.max(...points.map((point) => point.ndvi), 0.1);
+  const xOf = (index: number) => (points.length === 1 ? width / 2 : (index / (points.length - 1)) * (width - 16) + 8);
+  const yOf = (value: number) => height - 12 - ((value - min) / (max - min || 1)) * (height - 24);
+  const line = points.map((point, index) => `${xOf(index)},${yOf(point.ndvi)}`).join(" ");
+  return (
+    <div className="mt-3">
+      <p className="text-xs text-muted">NDVI</p>
+      <svg viewBox={`0 0 ${width} ${height}`} className="mt-1 h-24 w-full">
+        <polyline points={line} fill="none" stroke="#1d1d1f" strokeWidth="1.5" />
+        {points.map((point, index) => (
+          <circle key={point.id} cx={xOf(index)} cy={yOf(point.ndvi)} r="5" fill="#0071e3" className="cursor-pointer" onClick={() => onSelect(point.id)} />
+        ))}
+      </svg>
     </div>
   );
 }
@@ -403,8 +528,8 @@ function FavoritesList({
       {favorites.map((favorite) => (
         <li key={favorite.id} className="rounded-2xl bg-black/[0.04] px-3 py-2">
           <button type="button" className="w-full text-left" onClick={() => onRestore(favorite)}>
-            <span className="block text-sm font-medium">{favorite.title}</span>
-            <span className="block text-xs text-muted">{favorite.kind} · {favorite.subtitle}</span>
+            <span className="block text-sm font-medium">{favoriteHeading(favorite)}</span>
+            <span className="block text-xs text-muted">{favorite.subtitle}</span>
           </button>
           <button type="button" className="mt-1 text-xs text-[#9f2d20]" onClick={() => onRemove(favorite.id)}>Remove</button>
         </li>
