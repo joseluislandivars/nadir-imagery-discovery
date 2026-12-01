@@ -100,6 +100,11 @@ export function formatUtm(lat: number, lng: number): string {
   return `${utm.zone}${utm.hemisphere} ${Math.round(utm.easting)} ${Math.round(utm.northing)}`;
 }
 
+/** A right-click ends the measurement and is not itself a vertex. */
+export function measureAfterContextMenu(points: LngLat[]): { points: LngLat[]; finished: true; open: false } {
+  return { points: points.map((point) => [point[0], point[1]]), finished: true, open: false };
+}
+
 export function measureFeatures(
   mode: MeasureMode,
   points: LngLat[],

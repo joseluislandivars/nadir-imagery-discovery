@@ -24,8 +24,9 @@ import { parseAreaFile } from "@/lib/files";
 import { areaChipLabel, defaultDateRange, formatAreaKm2, formatPointLabel } from "@/lib/format";
 import { AreaError, areaKm2, bboxPolygon, boxAround, centroid, geometryBBox, MAX_AREA_KM2, pointSearchGeometry, validateAndCleanGeometry } from "@/lib/geo";
 import { requestDeviceLocation } from "@/lib/locate";
-import { measureAnchor, measureFeatures, measureLabel, type AreaUnit, type DistanceUnit, type LngLat, type MeasureMode } from "@/lib/measure";
+import { geodesicLengthMeters, measureAfterContextMenu, measureAnchor, measureFeatures, measureLabel, type AreaUnit, type DistanceUnit, type LngLat, type MeasureMode } from "@/lib/measure";
 import { CLIP_SOURCES, areaDownloadHref } from "@/lib/downloads";
+import { geometryFile, type ExportFeature } from "@/lib/geometry-export";
 import { upscaleRequestOpen } from "@/lib/upscale";
 import { fullFileHref, sceneFitZoom } from "@/lib/tiles";
 import { readShare, writeShare } from "@/lib/share";
@@ -718,6 +719,14 @@ export function DiscoverApp() {
     setMeasureCursor(null);
   }
 
+  function endMeasure() {
+    const settled = measureAfterContextMenu(measureLive.current.points);
+    setMeasurePoints(settled.points);
+    setMeasureFinished(settled.finished);
+    setMeasureCursor(null);
+    setMeasureOpen(settled.open);
+  }
+
   function clearMeasure() {
     setMeasurePoints([]);
     setMeasureCursor(null);
@@ -780,9 +789,12 @@ export function DiscoverApp() {
   const areaHref = selected && geometry && downloadHref && CLIP_SOURCES.has(selected.sourceId) ? areaDownloadHref(downloadHref, geometryBBox(geometry)) : null;
   const accountLink = selected ? sceneAccountLink(selected) : null;
   const preview = !previewHidden && selected && !previewFailed ? scenePreview(selected) : null;
-  const measureData = measureOpen ? measureFeatures(measureMode, measurePoints, measureCursor, measureFinished) : null;
-  const measureText = measureOpen ? measureLabel(measureMode, measurePoints, measureCursor, measureFinished, distanceUnit, areaUnit) : null;
-  const measureAt = measureOpen ? measureAnchor(measureMode, measurePoints, measureCursor, measureFinished) : null;
+  const measureKept = measureFinished && measurePoints.length > 0;
+  const drawnExport = geometry && placeLabel === "Drawn area" ? areaExport(geometry) : null;
+  const lineExport = measureFinished && measureMode === "distance" && measurePoints.length >= 2 ? lineFeature(measurePoints) : null;
+  const measureData = measureOpen || measureKept ? measureFeatures(measureMode, measurePoints, measureCursor, measureFinished) : null;
+  const measureText = measureOpen || measureKept ? measureLabel(measureMode, measurePoints, measureCursor, measureFinished, distanceUnit, areaUnit) : null;
+  const measureAt = measureOpen || measureKept ? measureAnchor(measureMode, measurePoints, measureCursor, measureFinished) : null;
   const footprints: MapFootprint[] = results
     .filter((result) => result.footprint && withinCloudLimit(result, cloud, clearById[result.id]))
     .map((result) => ({
@@ -840,6 +852,7 @@ export function DiscoverApp() {
           onMeasurePoint={addMeasurePoint}
           onMeasureCursor={moveMeasure}
           onMeasureFinish={finishMeasure}
+          onMeasureEnd={endMeasure}
           onPreviewError={() => setPreviewFailed(true)}
         />
         <div className="map-chrome">
@@ -883,6 +896,7 @@ export function DiscoverApp() {
             }}
             onShare={openShare}
           />
+          {lineExport ? <FormatLinks feature={lineExport} /> : null}
           <button
             type="button"
             className="glass pointer-events-auto inline-flex h-11 max-w-full items-center rounded-full px-4 text-sm font-medium leading-none"
@@ -911,6 +925,7 @@ export function DiscoverApp() {
               </button>
             </div>
           ) : null}
+          {drawnExport ? <FormatLinks feature={drawnExport} /> : null}
           {notice ? <p className="glass pointer-events-auto rounded-2xl px-3 py-2 text-xs leading-5">{notice}</p> : null}
           {status === "idle" && !panelOpen ? (
             <section className="glass pointer-events-auto w-full rounded-3xl p-4">
@@ -1084,6 +1099,46 @@ function findSelected(results: ImageryResult[], view: PortalView, id: string | n
 function geometryKey(geometry: AreaGeometry | null): string {
   if (!geometry) return "";
   return geometryBBox(geometry).map((value) => value.toFixed(4)).join(",");
+}
+
+function areaExport(geometry: AreaGeometry): ExportFeature {
+  const polygon = geometry.type === "Polygon" ? geometry : { type: "Polygon" as const, coordinates: geometry.coordinates[0] ?? [] };
+  return { name: "area", geometry: polygon, properties: { area_m2: Math.round(areaKm2(geometry) * 100_000_000) / 100 } };
+}
+
+function lineFeature(points: LngLat[]): ExportFeature {
+  return { name: "line", geometry: { type: "LineString", coordinates: points }, properties: { length_m: Math.round(geodesicLengthMeters(points) * 100) / 100 } };
+}
+
+function FormatLinks({ feature }: { feature: ExportFeature }) {
+  const links = [
+    ["geojson", "GeoJSON"],
+    ["kml", "KML"],
+    ["shp", "Shapefile"],
+  ] as const;
+  return (
+    <div className="pointer-events-auto flex items-center gap-x-3">
+      {links.map(([format, label]) => (
+        <button
+          key={format}
+          type="button"
+          className="inline-flex h-8 items-center bg-transparent p-0 text-sm font-medium leading-none text-blue"
+          onClick={() => {
+            void geometryFile(feature, format).then((file) => {
+              const url = URL.createObjectURL(file.blob);
+              const link = document.createElement("a");
+              link.href = url;
+              link.download = file.filename;
+              link.click();
+              URL.revokeObjectURL(url);
+            });
+          }}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 function clampBounds(bounds: BBox): BBox {

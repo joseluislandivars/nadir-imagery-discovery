@@ -56,6 +56,7 @@ export const MapCanvas = forwardRef<MapHandle, {
   onMeasurePoint: (lng: number, lat: number) => void;
   onMeasureCursor: (lng: number, lat: number) => void;
   onMeasureFinish: () => void;
+  onMeasureEnd: () => void;
   onDraw: (geometry: AreaGeometry) => void;
   onView: (view: { center: [number, number]; zoom: number; bounds: BBox }) => void;
   onReady: () => void;
@@ -80,6 +81,7 @@ export const MapCanvas = forwardRef<MapHandle, {
     onMeasurePoint,
     onMeasureCursor,
     onMeasureFinish,
+    onMeasureEnd,
     onDraw,
     onView,
     onReady,
@@ -100,6 +102,7 @@ export const MapCanvas = forwardRef<MapHandle, {
   const onMeasurePointRef = useRef(onMeasurePoint);
   const onMeasureCursorRef = useRef(onMeasureCursor);
   const onMeasureFinishRef = useRef(onMeasureFinish);
+  const onMeasureEndRef = useRef(onMeasureEnd);
   const onViewRef = useRef(onView);
   const onReadyRef = useRef(onReady);
   const onDrawRef = useRef(onDraw);
@@ -111,6 +114,7 @@ export const MapCanvas = forwardRef<MapHandle, {
   onMeasurePointRef.current = onMeasurePoint;
   onMeasureCursorRef.current = onMeasureCursor;
   onMeasureFinishRef.current = onMeasureFinish;
+  onMeasureEndRef.current = onMeasureEnd;
   basemapRef.current = basemap;
   onViewRef.current = onView;
   onReadyRef.current = onReady;
@@ -389,7 +393,7 @@ export const MapCanvas = forwardRef<MapHandle, {
       target.doubleClickZoom.disable();
       target.getCanvas().style.cursor = "crosshair";
       const click = (event: maplibregl.MapMouseEvent) => {
-        if (event.originalEvent.detail > 1) return;
+        if (event.originalEvent.button !== 0 || event.originalEvent.detail > 1) return;
         onMeasurePointRef.current(event.lngLat.lng, event.lngLat.lat);
       };
       const move = (event: maplibregl.MapMouseEvent) => onMeasureCursorRef.current(event.lngLat.lng, event.lngLat.lat);
@@ -397,13 +401,20 @@ export const MapCanvas = forwardRef<MapHandle, {
         event.preventDefault();
         onMeasureFinishRef.current();
       };
+      const contextMenu = (event: MouseEvent) => {
+        event.preventDefault();
+        onMeasureEndRef.current();
+      };
+      const canvas = target.getCanvas();
       target.on("click", click);
       target.on("mousemove", move);
       target.on("dblclick", doubleClick);
+      canvas.addEventListener("contextmenu", contextMenu);
       return () => {
         target.off("click", click);
         target.off("mousemove", move);
         target.off("dblclick", doubleClick);
+        canvas.removeEventListener("contextmenu", contextMenu);
         target.doubleClickZoom.enable();
         if (!drawMode) target.getCanvas().style.cursor = "";
       };

@@ -6,7 +6,7 @@ import { assessDateRange, uploadRejectionClearsOutline } from "@/lib/dates";
 import { areaFavoriteTitle, sceneFavoriteTitle } from "@/lib/favorites";
 import { cloudSearchCeiling, displayedCloudPercent, formatCloudCover } from "@/lib/format";
 import { mappedEventStart, type MaxarEvent } from "@/lib/maxar";
-import { formatUtm, geodesicLengthMeters } from "@/lib/measure";
+import { formatUtm, geodesicLengthMeters, measureAfterContextMenu, measureFeatures } from "@/lib/measure";
 import { writeShare } from "@/lib/share";
 import { areaDownloadHref, parseClipBBox } from "@/lib/downloads";
 import { dBPercentileRescale, radarTileUrl, sceneFitZoom } from "@/lib/tiles";
@@ -142,6 +142,17 @@ describe("measure", () => {
     expect(meters).toBeLessThan(111_400);
     const utm = formatUtm(37.7749, -122.4194);
     expect(utm.startsWith("10N 551131")).toBe(true);
+  });
+
+  it("finishes on a right-click without adding that point", () => {
+    const placed: [number, number][] = [[0, 0], [1, 0]];
+    const settled = measureAfterContextMenu(placed);
+    expect(settled.open).toBe(false);
+    expect(settled.finished).toBe(true);
+    expect(settled.points).toEqual(placed);
+    expect(settled.points).not.toBe(placed);
+    const line = measureFeatures("distance", settled.points, [2, 0], settled.finished).features.find((feature) => feature.geometry.type === "LineString");
+    expect(line?.geometry.type === "LineString" ? line.geometry.coordinates : []).toEqual(placed);
   });
 });
 
