@@ -1,6 +1,8 @@
 import "server-only";
 
 import { AreaError } from "@/lib/geo";
+import { nldasLand } from "@/lib/nldas-land";
+import { era5WeatherFile } from "@/lib/server/era5";
 import {
   addCalendarDays,
   aggregateDay,
@@ -37,6 +39,7 @@ let orderChecked = false;
 let coverageMemo: { key: string; end: CalendarDay; at: number } | null = null;
 
 export async function weatherFile(lat: number, lon: number, signal: AbortSignal): Promise<{ filename: string; text: string }> {
+  if (!nldasLand(lat, lon)) return era5WeatherFile(lat, lon, signal);
   const token = earthdataToken();
   if (!token) throw new AreaError("That download is not available.");
   const cell = nldasCell(lat, lon);

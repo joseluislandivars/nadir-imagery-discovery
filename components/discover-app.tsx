@@ -28,7 +28,7 @@ import { parseAreaFile } from "@/lib/files";
 import { defaultDateRange, formatAreaKm2, formatPointLabel } from "@/lib/format";
 import { AreaError, aoiCacheKey, areaKm2, bboxPolygon, boxAround, centroid, geometryBBox, MAX_AREA_KM2, pointSearchGeometry, validateAndCleanGeometry } from "@/lib/geo";
 import { requestDeviceLocation } from "@/lib/locate";
-import { nldasLand } from "@/lib/nldas-land";
+import { showWeatherButton } from "@/lib/era5";
 import { measureAfterContextMenu, measureAnchor, measureFeatures, measureLabel, type AreaUnit, type DistanceUnit, type LngLat, type MeasureMode } from "@/lib/measure";
 import { areaAttributes, geometryFile, measurementFeature, type ExportFeature } from "@/lib/geometry-export";
 import { aoiExceedsUpscale, upscaleRequestOpen } from "@/lib/upscale";
@@ -113,6 +113,7 @@ export function DiscoverApp() {
   const [geometry, setGeometry] = useState<AreaGeometry | null>(null);
   const [located, setLocated] = useState<{ lat: number; lon: number } | null>(null);
   const [weatherBusy, setWeatherBusy] = useState(false);
+  const [era5Ready, setEra5Ready] = useState(false);
   const [placeLabel, setPlaceLabel] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [results, setResults] = useState<ImageryResult[]>([]);
@@ -175,6 +176,19 @@ export function DiscoverApp() {
   selectedIdRef.current = selectedId;
   statsRef.current = stats;
   measureLive.current = { open: measureOpen, mode: measureMode, points: measurePoints, finished: measureFinished };
+
+  useEffect(() => {
+    let cancel = false;
+    void fetch("/api/weather?available=1")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body: { era5?: boolean } | null) => {
+        if (!cancel && body?.era5 === true) setEra5Ready(true);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancel = true;
+    };
+  }, []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -1148,7 +1162,7 @@ export function DiscoverApp() {
               </button>
             </div>
           ) : null}
-          {weatherAt && nldasLand(weatherAt.lat, weatherAt.lon) ? (
+          {weatherAt && showWeatherButton(weatherAt.lat, weatherAt.lon, era5Ready) ? (
             <button
               type="button"
               className="glass pointer-events-auto inline-flex h-11 items-center rounded-full px-4 text-sm font-medium leading-none disabled:opacity-60"
