@@ -48,7 +48,7 @@ async function readWindow(href: string, bbox: BBox, signal?: AbortSignal): Promi
     index -= 1;
     image = await tiff.getImage(index);
   }
-  const transform = projectionOf(image);
+  const transform = crsOf(image);
   if (!transform) return null;
   const [west, south, east, north] = bbox;
   const corners = [
@@ -102,19 +102,19 @@ async function readWindow(href: string, bbox: BBox, signal?: AbortSignal): Promi
   return { values, lngs, lats };
 }
 
-function projectionOf(image: GeoTIFFImage): { forward: (lngLat: number[]) => number[]; inverse: (xy: number[]) => number[] } | null {
+export function crsOf(image: GeoTIFFImage): { epsg: number; forward: (lngLat: number[]) => number[]; inverse: (xy: number[]) => number[] } | null {
   const keys = image.getGeoKeys() ?? {};
   const projected = Number(keys.ProjectedCSTypeGeoKey ?? 0);
   const geographic = Number(keys.GeographicTypeGeoKey ?? 0);
   if (projected === 4326 || (projected === 0 && (geographic === 4326 || geographic === 0))) {
-    return { forward: (lngLat) => lngLat, inverse: (xy) => xy };
+    return { epsg: 4326, forward: (lngLat) => lngLat, inverse: (xy) => xy };
   }
   const zone = utmZone(projected);
   if (!zone) return null;
   const code = `EPSG:${projected}`;
   const south = zone.hemisphere === "S" ? " +south" : "";
   proj4.defs(code, `+proj=utm +zone=${zone.zone} +datum=WGS84 +units=m +no_defs${south}`);
-  return { forward: proj4("EPSG:4326", code).forward, inverse: proj4(code, "EPSG:4326").forward };
+  return { epsg: projected, forward: proj4("EPSG:4326", code).forward, inverse: proj4(code, "EPSG:4326").forward };
 }
 
 function utmZone(epsg: number): { zone: number; hemisphere: "N" | "S" } | null {
