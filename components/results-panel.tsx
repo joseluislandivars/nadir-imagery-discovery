@@ -28,6 +28,7 @@ export function ResultsPanel({
   results,
   sources,
   selectedId,
+  detailOpen,
   access,
   sort,
   sourceFocus,
@@ -67,6 +68,7 @@ export function ResultsPanel({
   results: ImageryResult[];
   sources: SourceStatus[];
   selectedId: string | null;
+  detailOpen: boolean;
   access: AccessFilter;
   sort: ResultSort;
   sourceFocus: string | null;
@@ -105,7 +107,8 @@ export function ResultsPanel({
     results.find((result) => result.id === selectedId) ??
     handoffs.find((result) => result.id === selectedId) ??
     null;
-  const selected = selectedCandidate && withinCloudLimit(selectedCandidate, cloud, clearById[selectedCandidate.id]) ? selectedCandidate : null;
+  const shown = selectedCandidate && withinCloudLimit(selectedCandidate, cloud, clearById[selectedCandidate.id]) ? selectedCandidate : null;
+  const selected = detailOpen ? shown : null;
   const scenes = visibleScenes(results, access, sourceFocus, sort, cloud, clearById);
   const cloudOff = CLOUD_FREE_SOURCES.has(sourceFocus ?? "");
   const [draftDates, setDraftDates] = useState(dates);
@@ -294,15 +297,15 @@ export function ResultsPanel({
               <ul className="grid gap-1">
                 {scenes.map((result) => (
                   <li key={result.id}>
-                    <SceneRow result={result} onSelect={() => onSelect(result.id)} />
+                    <SceneRow result={result} current={result.id === selectedId} onSelect={() => onSelect(result.id)} />
                   </li>
                 ))}
               </ul>
               {accountCards.length > 0 ? (
-                <HandoffGroup title="Portals" cards={accountCards} onSelect={onSelect} />
+                <HandoffGroup title="Portals" cards={accountCards} shownId={selectedId} onSelect={onSelect} />
               ) : null}
               {quoteCards.length > 0 ? (
-                <HandoffGroup title="Quotes" cards={quoteCards} onSelect={onSelect} />
+                <HandoffGroup title="Quotes" cards={quoteCards} shownId={selectedId} onSelect={onSelect} />
               ) : null}
               <button type="button" className="mt-3 text-xs font-medium text-blue" onClick={onOpenSources}>
                 About
@@ -369,18 +372,18 @@ function SourceHint({ text }: { text: string }) {
   );
 }
 
-function SceneRow({ result, onSelect }: { result: ImageryResult; onSelect: () => void }) {
-  const className = "flex w-full gap-3 rounded-2xl px-1 py-2 text-left hover:bg-black/5";
+function SceneRow({ result, onSelect, current = false }: { result: ImageryResult; onSelect: () => void; current?: boolean }) {
+  const className = cn("flex w-full gap-3 rounded-2xl px-1 py-2 text-left hover:bg-black/5", current && "bg-black/[0.06] ring-1 ring-inset ring-black/15");
   const quoteHref = result.priceKind === "quote" ? result.externalUrl : null;
   if (quoteHref) {
     return (
-      <a href={quoteHref} target="_blank" rel="noreferrer" onClick={onSelect} className={className}>
+      <a href={quoteHref} target="_blank" rel="noreferrer" aria-current={current ? "true" : undefined} onClick={onSelect} className={className}>
         <SceneRowBody result={result} />
       </a>
     );
   }
   return (
-    <button type="button" onClick={onSelect} className={className}>
+    <button type="button" aria-current={current ? "true" : undefined} onClick={onSelect} className={className}>
       <SceneRowBody result={result} />
     </button>
   );
@@ -578,10 +581,12 @@ function FavoritesList({
 function HandoffGroup({
   title,
   cards,
+  shownId,
   onSelect,
 }: {
   title: string;
   cards: ImageryResult[];
+  shownId: string | null;
   onSelect: (id: string) => void;
 }) {
   return (
@@ -590,7 +595,7 @@ function HandoffGroup({
       <ul className="mt-2 grid gap-1">
         {cards.map((result) => (
           <li key={result.id}>
-            <SceneRow result={result} onSelect={() => onSelect(result.id)} />
+            <SceneRow result={result} current={result.id === shownId} onSelect={() => onSelect(result.id)} />
           </li>
         ))}
       </ul>

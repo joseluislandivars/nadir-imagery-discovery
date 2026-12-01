@@ -109,6 +109,7 @@ export function DiscoverApp() {
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
   const [previewHidden, setPreviewHidden] = useState(false);
   const [previewFailed, setPreviewFailed] = useState(false);
   const [opacity, setOpacity] = useState(0.6);
@@ -354,7 +355,10 @@ export function DiscoverApp() {
     setPanelMode("results");
     setPanelOpen(true);
     setPreviewFailed(false);
-    if (!selectId) setSelectedId(null);
+    if (!selectId) {
+      setSelectedId(null);
+      setDetailOpen(false);
+    }
     const filters = filtersRef.current;
     if (filters.sources.length === 0) {
       setStatus("error");
@@ -401,6 +405,7 @@ export function DiscoverApp() {
   async function revealItem(id: string, current: ImageryResult[]) {
     if (current.some((result) => result.id === id) || HANDOFF_IDS.includes(id)) {
       setSelectedId(id);
+      setDetailOpen(true);
       setPreviewHidden(false);
       return;
     }
@@ -416,6 +421,7 @@ export function DiscoverApp() {
     const body = (await response.json()) as { result: ImageryResult };
     setResults((existing) => [body.result, ...existing.filter((result) => result.id !== body.result.id)]);
     setSelectedId(body.result.id);
+    setDetailOpen(true);
     setPreviewHidden(false);
   }
 
@@ -511,6 +517,7 @@ export function DiscoverApp() {
     setNotice(null);
     setResults([]);
     setSelectedId(null);
+    setDetailOpen(false);
     setStatus("idle");
     setPanelOpen(false);
     setSearchReset((value) => value + 1);
@@ -709,6 +716,7 @@ export function DiscoverApp() {
       mapRef.current?.fly(favorite.center[0], favorite.center[1], favorite.zoom);
       setResults((current) => [result, ...current.filter((item) => item.id !== result.id)]);
       setSelectedId(result.id);
+      setDetailOpen(true);
       setPreviewHidden(false);
       setPreviewFailed(false);
       return;
@@ -1047,6 +1055,7 @@ export function DiscoverApp() {
               results={results}
               sources={sources}
               selectedId={selectedId}
+              detailOpen={detailOpen}
               access={access}
               sort={sort}
               sourceFocus={sourceFocus}
@@ -1061,7 +1070,12 @@ export function DiscoverApp() {
               geometry={geometry}
               onClose={() => setPanelOpen(false)}
               onSelect={(id) => {
+                if (!id) {
+                  setDetailOpen(false);
+                  return;
+                }
                 setSelectedId(id);
+                setDetailOpen(true);
                 setPreviewHidden(false);
                 setPreviewFailed(false);
                 const result = results.find((item) => item.id === id);
