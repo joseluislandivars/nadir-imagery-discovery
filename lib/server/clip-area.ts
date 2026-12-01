@@ -27,8 +27,8 @@ export async function clipLandsatArea(item: string, bbox: BBox, signal?: AbortSi
 
 export async function clipSentinel1Area(item: string, bbox: BBox, signal?: AbortSignal): Promise<ArrayBuffer> {
   const bands: ClipBand[] = [
-    { asset: "vv", description: "VV", color: "Undefined", resample: "bilinear", scale: 1, offset: 0 },
-    { asset: "vh", description: "VH", color: "Undefined", resample: "bilinear", scale: 1, offset: 0 },
+    { asset: "vv", description: "VV", color: "Undefined", resample: "bilinear", scale: 1, offset: 0, units: "linear gamma0" },
+    { asset: "vh", description: "VH", color: "Undefined", resample: "bilinear", scale: 1, offset: 0, units: "linear gamma0" },
   ];
   try {
     return await clipNamedBands("sentinel-1", item, bands, bbox, signal, { nodata: "nan" });
@@ -101,6 +101,7 @@ async function clipNamedBands(
       color: entry.band.color,
       scale: planes[index]?.scale,
       offset: planes[index]?.offset,
+      ...(entry.band.units ? { units: entry.band.units } : {}),
     })),
   });
 }
@@ -131,8 +132,8 @@ async function warpGroundRange(item: string, bbox: BBox, signal?: AbortSignal): 
     nodata: 0,
     description: "GRD warped from GCPs to UTM 10 m",
     bands: [
-      { description: "VV", color: "Undefined" },
-      { description: "VH", color: "Undefined" },
+      { description: "VV", color: "Undefined", units: "linear gamma0" },
+      { description: "VH", color: "Undefined", units: "linear gamma0" },
     ],
   });
 }

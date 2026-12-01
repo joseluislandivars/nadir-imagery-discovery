@@ -8,6 +8,7 @@ export type BandSpec = {
   color: ColorName;
   scale?: number;
   offset?: number;
+  units?: string;
 };
 
 export type GeoTiffOptions = {
@@ -28,6 +29,7 @@ export type GeoTiffOptions = {
   /** Use a source file's GDAL metadata instead of building a new one. */
   gdalMetadata?: string | null;
   overviews?: boolean;
+  skipStatistics?: boolean;
 };
 
 const BYTE = 1;
@@ -88,6 +90,70 @@ export function writeGeoTiff(options: GeoTiffOptions): ArrayBuffer {
   view.setUint32(4, plans[0]?.ifdStart ?? 8, true);
   for (const plan of plans) writeIfd(out, plan);
   return out.buffer;
+}
+
+export function encodeSamples(samples: ArrayLike<number>, kind: SampleKind): Uint8Array {
+  return encodePixels(samples, kind);
+}
+
+/** Header for an uncompressed striped GeoTIFF. Pixel bytes are appended after `header`. */
+export function planStripedGeoTiff(options: Omit<GeoTiffOptions, "samples" | "overviews" | "gdalMetadata"> & { rowsPerStrip: number }): {
+  header: Uint8Array;
+  totalBytes: number;
+} {
+  const rowsPerStrip = Math.max(1, Math.min(options.rowsPerStrip, options.height));
+  const stripCount = Math.ceil(options.height / rowsPerStrip);
+  const bytesPerPixel = options.channels * bytesPer(options.kind);
+  const counts: number[] = [];
+  for (let index = 0; index < stripCount; index += 1) {
+    const rows = Math.min(rowsPerStrip, options.height - index * rowsPerStrip);
+    counts.push(rows * options.width * bytesPerPixel);
+  }
+  const offsetField = longField(273, Array.from({ length: stripCount }, () => 0));
+  const countField = longField(279, counts);
+  const colors = bandColors(options.bands, options.channels);
+  const { photo, extra } = photometric(colors, options.channels);
+  const fields: Field[] = [
+    numberField(256, options.width),
+    numberField(257, options.height),
+    shortField(258, Array.from({ length: options.channels }, () => bits(options.kind))),
+    shortField(259, [1]),
+    shortField(262, [photo]),
+    offsetField,
+    shortField(277, [options.channels]),
+    numberField(278, rowsPerStrip),
+    countField,
+    shortField(284, [1]),
+    shortField(339, Array.from({ length: options.channels }, () => sampleFormat(options.kind))),
+    doubleField(33550, [options.pixelX, options.pixelY, 0]),
+    doubleField(33922, [0, 0, 0, options.originX, options.originY, 0]),
+    shortField(34735, geoDirectory(options.epsg, options.citation)),
+  ];
+  if (extra.length > 0) fields.push(byteField(338, extra));
+  if (options.description) fields.push(asciiField(270, options.description));
+  if (options.citation) fields.push(asciiField(34737, options.citation));
+  const metadata = metadataXml({ ...options, samples: [], skipStatistics: true });
+  if (metadata) fields.push(asciiField(42112, metadata));
+  if (options.nodata != null) fields.push(asciiField(42113, options.nodata === "nan" ? "nan" : formatNumber(options.nodata)));
+  fields.sort((a, b) => a.tag - b.tag);
+  let overflow = 0;
+  for (const field of fields) if (field.data.byteLength > 4) overflow += field.data.byteLength + (field.data.byteLength & 1);
+  const ifdBytes = 2 + fields.length * 12 + 4;
+  const pixelStart = 8 + ifdBytes + overflow;
+  let cursor = pixelStart;
+  const view = new DataView(offsetField.data.buffer);
+  counts.forEach((_, index) => {
+    view.setUint32(index * 4, cursor, true);
+    cursor += counts[index] ?? 0;
+  });
+  const header = new Uint8Array(pixelStart);
+  const headerView = new DataView(header.buffer);
+  header[0] = 0x49;
+  header[1] = 0x49;
+  headerView.setUint16(2, 42, true);
+  headerView.setUint32(4, 8, true);
+  writeIfd(header, { fields, pixels: new Uint8Array(), ifdBytes, overflowBytes: overflow, ifdStart: 8, pixelStart: 0, next: 0 });
+  return { header, totalBytes: cursor };
 }
 
 type Level = {
@@ -288,7 +354,7 @@ function metadataXml(options: GeoTiffOptions): string | null {
   if (options.gdalMetadata) return options.gdalMetadata.replace(/\0+$/, "");
   const bands = options.bands ?? [];
   if (bands.length === 0 && options.channels < 1) return null;
-  const stats = bandStatistics(options.samples, options.width, options.height, options.channels, options.nodata);
+  const stats = options.skipStatistics ? [] : bandStatistics(options.samples, options.width, options.height, options.channels, options.nodata);
   const items: string[] = [];
   for (let index = 0; index < options.channels; index += 1) {
     const band = bands[index];
@@ -297,6 +363,7 @@ function metadataXml(options: GeoTiffOptions): string | null {
     if (band?.color) items.push(item("COLORINTERP", sample, "colorinterp", band.color));
     if (band?.scale != null) items.push(item("SCALE", sample, "scale", formatNumber(band.scale)));
     if (band?.offset != null) items.push(item("OFFSET", sample, "offset", formatNumber(band.offset)));
+    if (band?.units) items.push(item("UNITS", sample, "unit", xml(band.units)));
     const stat = stats[index];
     if (!stat) continue;
     items.push(item("STATISTICS_MINIMUM", sample, "", formatNumber(stat.min)));

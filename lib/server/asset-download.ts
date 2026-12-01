@@ -7,6 +7,7 @@ import { hlsExtrasFromParams, isHlsReflectanceAsset } from "@/lib/hls";
 import { clipCog } from "@/lib/server/clip-cog";
 import { clipLandsatArea, clipReflectance, clipSentinel1Area } from "@/lib/server/clip-area";
 import { renderHls } from "@/lib/server/hls-scene";
+import { renderSentinel1Scene } from "@/lib/server/sentinel1-scene";
 import { allow, clientKey, jsonError } from "@/lib/server/runtime";
 import { resolveDownloadTarget } from "@/lib/server/search";
 import { isCatalogId, isSafeAssetName, isSafeItemId, safeUpstreamError } from "@/lib/urls";
@@ -41,6 +42,18 @@ export async function handleAssetDownload(request: Request): Promise<Response> {
           },
         });
       }
+    }
+    if (source === "sentinel-1" && !clip) {
+      const scene = await renderSentinel1Scene(item, request.signal);
+      return new Response(scene.stream, {
+        headers: {
+          "Content-Type": "image/tiff",
+          "Content-Disposition": contentDisposition(scene.filename),
+          "Content-Length": String(scene.totalBytes),
+          "Cache-Control": "private, max-age=300",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
     }
     const href = await resolveDownloadTarget(source, item, asset, request.signal);
     if (clip && bbox) {

@@ -7,6 +7,7 @@ export type ClipBand = {
   resample: "bilinear" | "nearest";
   scale: number;
   offset: number;
+  units?: string;
 };
 
 /** BOA offset is −0.1 once the processing baseline reaches 04.00. */
