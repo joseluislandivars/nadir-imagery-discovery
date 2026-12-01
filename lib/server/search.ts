@@ -4,7 +4,6 @@ import maxarIndex from "@/data/maxar-events.json";
 import { LIMITATIONS, SEARCHABLE_IDS } from "@/lib/catalog";
 import { passesCloud } from "@/lib/analysis";
 import { bandPlan } from "@/lib/bands";
-import { formatCloudCover } from "@/lib/format";
 import { AreaError, areaKm2, geometriesIntersect, geometryBBox, geometryContainsPoint } from "@/lib/geo";
 import { eventToResult, eventsOverlapping, type MaxarEvent } from "@/lib/maxar";
 import { oamOriginalHref, oamRecordFromPayload, oamToResult, type OamRecord } from "@/lib/oam";
@@ -360,7 +359,7 @@ async function searchSource(
     .filter((result): result is ImageryResult => result != null);
   if (id === "sentinel-2") results = await applySentinelAoiCloud(results, request, signal);
   if (request.cloudCoverMax != null) {
-    results = results.filter((result) => passesCloud(result, request.cloudCoverMax as number, null));
+    results = results.filter((result) => passesCloud(result, request.cloudCoverMax as number, null, result.areaCloudCover));
   }
   const matched = typeof page.numberMatched === "number" ? page.numberMatched : null;
   const requestedPage = request.page ?? 1;
@@ -391,7 +390,7 @@ async function applySentinelAoiCloud(results: ImageryResult[], request: SearchRe
       const result = results[index];
       if (!result) continue;
       const cloud = await sentinelSceneCloud(result, request, signal);
-      out[index] = cloud == null ? result : { ...result, cloudCover: cloud, cloudLabel: formatCloudCover(cloud, true) };
+      out[index] = cloud == null ? result : { ...result, areaCloudCover: cloud };
     }
   };
   await Promise.all(Array.from({ length: Math.min(6, results.length) }, () => worker()));

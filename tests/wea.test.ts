@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { nldasLand } from "@/lib/nldas-land";
 import {
   addCalendarDays,
   aggregateDay,
@@ -102,6 +103,11 @@ describe("wea file", () => {
       end: { year: 2026, month: 11, day: 30 },
     });
     expect(weatherSpan(Date.parse("2026-01-01T06:30:00Z"))).toBeNull();
+    expect(nldasLand(27.67134, -97.38903)).toBe(true);
+    expect(nldasLand(30.63, -96.34)).toBe(true);
+    expect(nldasLand(-23.55, -46.63)).toBe(false);
+    expect(nldasLand(25.5, -90)).toBe(false);
+    expect(nldasLand(44, -87)).toBe(false);
     const january = { year: 2026, month: 1, day: 1 };
     const through = awaitLast({
       start: january,

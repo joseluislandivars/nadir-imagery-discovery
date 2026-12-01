@@ -1,14 +1,18 @@
 import { AreaError } from "@/lib/geo";
+import { era5Configured } from "@/lib/server/era5";
 import { allow, clientKey, jsonError } from "@/lib/server/runtime";
 import { weatherFile } from "@/lib/server/weather";
 
 export const maxDuration = 300;
 
 export async function GET(request: Request) {
+  const url = new URL(request.url);
+  if (url.searchParams.get("available") === "1") {
+    return Response.json({ era5: era5Configured() });
+  }
   if (!allow(`weather:${clientKey(request)}`, 6, 10 * 60_000)) {
     return jsonError("Too many download links. Wait a moment and try again.", 429);
   }
-  const url = new URL(request.url);
   const lat = Number(url.searchParams.get("lat"));
   const lon = Number(url.searchParams.get("lon"));
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {

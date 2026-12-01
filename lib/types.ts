@@ -66,6 +66,8 @@ export type ImageryResult = {
   resolutionNote: string | null;
   cloudCover: number | null;
   cloudLabel: string;
+  /** Sentinel-2 cloud percent inside the drawn area. The tile value stays in cloudCover. */
+  areaCloudCover?: number | null;
   priceKind: PriceKind;
   priceLabel: string;
   accessKind: AccessKind;
