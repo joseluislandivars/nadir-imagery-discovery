@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useT } from "@/components/locale";
 import { emptyHlsExtras, hlsHref, hlsKind, type HlsExtras } from "@/lib/hls";
 
 export function HlsBands({
@@ -14,6 +15,7 @@ export function HlsBands({
   fullHref: string | null;
   dense?: boolean;
 }) {
+  const t = useT();
   const kind = hlsKind(itemId);
   const [extras, setExtras] = useState<HlsExtras>(emptyHlsExtras);
   const link = dense
@@ -41,47 +43,47 @@ export function HlsBands({
     <>
       {options.map((option) => (
         <button key={option.key} type="button" aria-pressed={extras[option.key]} className={link} onClick={() => toggle(option.key)}>
-          {option.label}
+          {t(option.label)}
         </button>
       ))}
       {area ? (
         <a className={link} href={area} download>
-          Download area
+          {t("Download area")}
         </a>
       ) : null}
       {full ? (
         <a className={link} href={full} download>
-          {area ? "Download full scene" : "Download"}
+          {t(area ? "Download full scene" : "Download")}
         </a>
       ) : null}
       {extras.fmask && areaHref ? (
         <a className={link} href={hlsHref(areaHref, extras, "fmask") ?? undefined} download>
-          Fmask
+          {t("Fmask")}
         </a>
       ) : null}
       {extras.fmask && fullHref && !areaHref ? (
         <a className={link} href={hlsHref(fullHref, extras, "fmask") ?? undefined} download>
-          Fmask
+          {t("Fmask")}
         </a>
       ) : null}
       {extras.fmask && areaHref && fullHref ? (
         <a className={link} href={hlsHref(fullHref, extras, "fmask") ?? undefined} download>
-          Fmask full
+          {t("Fmask full")}
         </a>
       ) : null}
       {kind === "L30" && extras.thermal && areaHref ? (
         <a className={link} href={hlsHref(areaHref, extras, "thermal") ?? undefined} download>
-          Thermal
+          {t("Thermal")}
         </a>
       ) : null}
       {kind === "L30" && extras.thermal && fullHref && !areaHref ? (
         <a className={link} href={hlsHref(fullHref, extras, "thermal") ?? undefined} download>
-          Thermal
+          {t("Thermal")}
         </a>
       ) : null}
       {kind === "L30" && extras.thermal && areaHref && fullHref ? (
         <a className={link} href={hlsHref(fullHref, extras, "thermal") ?? undefined} download>
-          Thermal full
+          {t("Thermal full")}
         </a>
       ) : null}
     </>

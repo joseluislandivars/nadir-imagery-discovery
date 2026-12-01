@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { useT } from "@/components/locale";
 import { reflectanceHref } from "@/lib/downloads";
 
 export function ReflectanceLinks({ areaHref, dense = false }: { areaHref: string; dense?: boolean }) {
+  const t = useT();
   const [edges, setEdges] = useState(false);
   const [scl, setScl] = useState(false);
   const link = dense
@@ -12,16 +14,16 @@ export function ReflectanceLinks({ areaHref, dense = false }: { areaHref: string
   return (
     <>
       <a className={link} href={areaHref} download>
-        Visual (RGB, 8-bit)
+        {t("Visual (RGB, 8-bit)")}
       </a>
       <a className={link} href={reflectanceHref(areaHref, edges, scl)} download>
-        Reflectance (L2A)
+        {t("Reflectance (L2A)")}
       </a>
       <button type="button" aria-pressed={edges} className={link} onClick={() => setEdges((value) => !value)}>
-        Red edge and SWIR
+        {t("Red edge and SWIR")}
       </button>
       <button type="button" aria-pressed={scl} className={link} onClick={() => setScl((value) => !value)}>
-        SCL
+        {t("SCL")}
       </button>
     </>
   );

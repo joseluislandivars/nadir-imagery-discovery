@@ -15,6 +15,7 @@ import {
   reflectPadPlanar,
   reorderPlanar,
   SEN2_OUTPUT_INDEX,
+  addBoaOffset,
   scaleSamples,
   scaledAffine,
   tileOrigins,
@@ -120,6 +121,11 @@ describe("upscale radiometry", () => {
     const negative = [new Float32Array([-200, 0, 4000])];
     scaleSamples(negative, "unit");
     expect(negative[0]![0]).toBe(0);
+    const offset = new Float32Array([0, 0.5, 1]);
+    addBoaOffset(offset, -0.1);
+    expect(offset[0]).toBe(0);
+    expect(offset[1]).toBeCloseTo(0.4);
+    expect(offset[2]).toBeCloseTo(0.9);
     const output = new Float32Array([-0.15, 0.4]);
     clampReflectanceFloor(output);
     expect(output[0]).toBe(0);
@@ -175,6 +181,10 @@ describe("upscale GeoTIFF", () => {
     expect(description).toBe(upscaleDescription(model!, "S2A_scene"));
     expect(description).toContain("bands=B4,B3,B2,B8,B5,B6,B7,B8A,B11,B12");
     expect(description).toContain("source=S2A_scene");
+    expect(description).toContain("boa_add_offset=0");
+    const metadata = String(await directory.loadValue("GDAL_METADATA"));
+    expect(metadata).toContain('name="BOA_ADD_OFFSET"');
+    expect(metadata).toContain(">0<");
     const scale = directory.getValue("ModelPixelScale") as number[];
     const tie = directory.getValue("ModelTiepoint") as number[];
     expect(scale[0]).toBeCloseTo(2.5);

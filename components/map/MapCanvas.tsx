@@ -2,6 +2,8 @@
 
 import * as maplibregl from "maplibre-gl";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { useLocale } from "@/components/locale";
+import { translate } from "@/lib/i18n";
 import { BASEMAPS } from "@/components/map/basemaps";
 import { styleKeepingCamera } from "@/lib/map-style";
 import { northeastCorner } from "@/lib/aoi-view";
@@ -94,6 +96,9 @@ export const MapCanvas = forwardRef<MapHandle, {
   },
   ref,
 ) {
+  const locale = useLocale();
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const readyRef = useRef(false);
@@ -219,7 +224,7 @@ export const MapCanvas = forwardRef<MapHandle, {
   useEffect(() => {
     if (!readyRef.current) return;
     syncOverlays(mapRef.current);
-  }, [aoi, footprints, showFootprints, preview, opacity, showAoi, measureData, measureLabel, measureAnchor]);
+  }, [aoi, footprints, showFootprints, preview, opacity, showAoi, measureData, measureLabel, measureAnchor, locale]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -430,9 +435,10 @@ const pendingSync = new WeakMap<maplibregl.Map, boolean>();
 function syncOverlays(map: maplibregl.Map | null) {
   if (!map) return;
   const shown = overlayRef.current.showAoi;
-  placeLocationLabel(map, shown ? locationRef.current : null, shown ? locationLabelRef.current : null, markerRef);
-  placeAoiClose(map, shown ? overlayRef.current.aoi : null, closeRef, () => onHideAoiRef.current());
-  placeMeasureLabel(map, overlayRef.current.measureAnchor, overlayRef.current.measureLabel, measureMarkerRef, () => onClearMeasureRef.current());
+  const language = localeRef.current;
+  placeAoiClose(map, shown ? overlayRef.current.aoi : null, closeRef, () => onHideAoiRef.current(), language);
+  placeMeasureLabel(map, overlayRef.current.measureAnchor, overlayRef.current.measureLabel, measureMarkerRef, () => onClearMeasureRef.current(), language);
+  placeLocationLabel(map, shown ? locationRef.current : null, shown ? locationLabelRef.current : null, markerRef, language);
   if (!map.isStyleLoaded()) {
     if (!pendingSync.get(map)) {
       pendingSync.set(map, true);
@@ -577,6 +583,7 @@ function placeAoiClose(
   aoi: AreaGeometry | null,
   markerRef: { current: maplibregl.Marker | null },
   onHide: () => void,
+  language: "en" | "es",
 ) {
   if (!aoi) {
     markerRef.current?.remove();
@@ -597,7 +604,6 @@ function placeAoiClose(
     button.type = "button";
     button.className = "aoi-close";
     button.textContent = "×";
-    button.setAttribute("aria-label", "Hide area outline");
     button.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -609,6 +615,7 @@ function placeAoiClose(
     marker.setOffset(offset);
     marker.setLngLat(corner);
   }
+  marker.getElement().setAttribute("aria-label", translate(language, "Hide area outline"));
 }
 
 function placeMeasureLabel(
@@ -617,6 +624,7 @@ function placeMeasureLabel(
   label: string | null,
   markerRef: { current: maplibregl.Marker | null },
   onClear: () => void,
+  language: "en" | "es",
 ) {
   if (!point || !label) {
     markerRef.current?.remove();
@@ -633,7 +641,6 @@ function placeMeasureLabel(
     close.type = "button";
     close.className = "measure-clear";
     close.textContent = "×";
-    close.setAttribute("aria-label", "Clear");
     close.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -646,8 +653,10 @@ function placeMeasureLabel(
   } else {
     marker.setLngLat(point);
   }
-  const text = marker.getElement().querySelector("span span");
-  if (text) text.textContent = label;
+  const element = marker.getElement();
+  element.querySelector("button")?.setAttribute("aria-label", translate(language, "Clear"));
+  const text = element.querySelector("span span");
+  if (text) text.textContent = translate(language, label);
 }
 
 function placeLocationLabel(
@@ -655,6 +664,7 @@ function placeLocationLabel(
   point: [number, number] | null,
   label: string | null,
   markerRef: { current: maplibregl.Marker | null },
+  language: "en" | "es",
 ) {
   if (!point || !label) {
     markerRef.current?.remove();
@@ -672,7 +682,7 @@ function placeLocationLabel(
     marker.setLngLat(point);
   }
   const caption = marker.getElement().querySelector("span");
-  if (caption) caption.textContent = label;
+  if (caption) caption.textContent = translate(language, label);
 }
 
 const previewKeys = new WeakMap<maplibregl.Map, string>();

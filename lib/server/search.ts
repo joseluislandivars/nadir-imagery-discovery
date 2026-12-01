@@ -18,6 +18,10 @@ import { cachedItem, fetchJson, rememberItem, signPlanetaryComputer, signPlaneta
 const EARTH_SEARCH = "https://earth-search.aws.element84.com/v1/search";
 const PLANETARY_COMPUTER = "https://planetarycomputer.microsoft.com/api/stac/v1/search";
 const LANDSAT_FORMULA = "gamma RGB 2.7, saturation 1.5, sigmoidal RGB 15 0.55";
+/** HLS stores reflectance as int16. scale_factor is 0.0001 in the file metadata, not a GDAL scale tag, so the renderer leaves the integers raw. */
+const HLS_SCALE = 0.0001;
+/** Reflectance 0–0.4 is the range the shared color formula is built for. */
+const HLS_RESCALE = `0,${Math.round(0.4 / HLS_SCALE)}`;
 
 const PROFILES: Record<string, StacSourceProfile> = {
   "sentinel-2": {
@@ -598,19 +602,32 @@ function naipPreview(item: string): string {
 
 function hlsPreview(item: string): string {
   const collection = planetaryCollection(PROFILES.hls!, item);
-  return `https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=${collection}&item=${encodeURIComponent(item)}&max_size=512&assets=B04&assets=B03&assets=B02&color_formula=${encodeURIComponent(LANDSAT_FORMULA)}&format=png`;
+  const params = hlsRenderParams();
+  params.set("collection", collection);
+  params.set("item", item);
+  params.set("max_size", "512");
+  return `https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?${params.toString()}`;
+}
+
+function hlsRenderParams(): URLSearchParams {
+  const params = new URLSearchParams();
+  params.append("assets", "B04");
+  params.append("assets", "B03");
+  params.append("assets", "B02");
+  params.append("rescale", HLS_RESCALE);
+  params.append("rescale", HLS_RESCALE);
+  params.append("rescale", HLS_RESCALE);
+  params.set("nodata", "-9999");
+  params.set("color_formula", LANDSAT_FORMULA);
+  params.set("format", "png");
+  return params;
 }
 
 function hlsTileUrl(item: string, z: number, x: number, y: number): string {
   const collection = planetaryCollection(PROFILES.hls!, item);
-  const params = new URLSearchParams();
+  const params = hlsRenderParams();
   params.set("collection", collection);
   params.set("item", item);
-  params.append("assets", "B04");
-  params.append("assets", "B03");
-  params.append("assets", "B02");
-  params.set("color_formula", LANDSAT_FORMULA);
-  params.set("format", "png");
   return `https://planetarycomputer.microsoft.com/api/data/v1/item/tiles/WebMercatorQuad/${z}/${x}/${y}@1x?${params.toString()}`;
 }
 

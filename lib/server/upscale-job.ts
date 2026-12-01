@@ -10,6 +10,7 @@ import {
   UPSCALE_PAD,
   UPSCALE_SCALE,
   UPSCALE_TILE,
+  addBoaOffset,
   blendUpscale,
   clampReflectanceFloor,
   cropPlanar,
@@ -23,8 +24,9 @@ import {
 import { removePhaseGrid } from "@/lib/sen2-phase-grid";
 import { writeUpscaleGeotiff } from "@/lib/upscale-tiff";
 import { visualRgb } from "@/lib/visual";
+import { boaOffset } from "@/lib/clip-plan";
 import { readAligned } from "@/lib/server/cog-window";
-import { upscaleInputs } from "@/lib/server/search";
+import { itemProperties, upscaleInputs } from "@/lib/server/search";
 
 type OrtModule = typeof import("onnxruntime-node");
 type OrtSession = Awaited<ReturnType<OrtModule["InferenceSession"]["create"]>>;
@@ -58,6 +60,8 @@ export async function runUpscale(
       signal,
     );
     if (!raster || raster.channels !== model.bands.length) return null;
+    const boaAddOffset = model.id === "sen2sr" ? boaOffset((await itemProperties(source, item, signal))["s2:processing_baseline"]) : 0;
+    addBoaOffset(raster.planar, boaAddOffset);
     const paddedWidth = raster.width + UPSCALE_PAD * 2;
     const paddedHeight = raster.height + UPSCALE_PAD * 2;
     const padded = reflectPadPlanar(raster.planar, raster.width, raster.height, raster.channels, UPSCALE_PAD);
@@ -98,6 +102,7 @@ export async function runUpscale(
       epsg: raster.epsg,
       model,
       source,
+      boaAddOffset,
     });
   });
 }
