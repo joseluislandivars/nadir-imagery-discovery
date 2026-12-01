@@ -1,4 +1,4 @@
-import { formatAcquired, formatCloudCover, formatResolutionMeters, mediaTypeLabel } from "@/lib/format";
+import { formatAcquired, formatAreaKm2, formatCloudCover, formatResolutionMeters, mediaTypeLabel } from "@/lib/format";
 import { bboxPolygon, geometryBBox } from "@/lib/geo";
 import type { AreaGeometry, AssetLink, BBox, ImageryResult, PreviewMode } from "@/lib/types";
 import { nativeTileZoom } from "@/lib/tiles";
@@ -10,7 +10,10 @@ export type StacAsset = {
   title?: string;
   roles?: string[];
   "file:size"?: number;
+  "eo:bands"?: StacBand[];
 };
+
+type StacBand = { name?: string; common_name?: string; description?: string };
 
 export type StacFeature = {
   id: string;
@@ -106,7 +109,7 @@ export function stacItemToResult(profile: StacSourceProfile, feature: StacFeatur
     assets,
     externalUrl: externalUrl(profile, feature.id),
     externalLabel: "Open catalog record",
-    extras: extrasOf(properties),
+    extras: sceneRows(feature, properties),
     warnings: [],
     shareAccessNote: profile.shareAccessNote,
     needsOwnAccount: false,
@@ -222,21 +225,203 @@ function numericBBox(value: number[] | undefined): BBox | null {
   return [west, south, east, north];
 }
 
-function extrasOf(properties: Record<string, unknown>): { label: string; value: string }[] {
-  const extras: { label: string; value: string }[] = [];
+function sceneRows(feature: StacFeature, properties: Record<string, unknown>): { label: string; value: string }[] {
+  const rows: { label: string; value: string }[] = [];
+  const push = (label: string, value: string | null) => {
+    if (value) rows.push({ label, value });
+  };
+  push("Bands", bandList(properties, feature.assets));
+  push("State", stateName(stringProp(properties, "naip:state")));
+  push("Tile ID", naipTileLabel(feature.id));
+  push("Center", centroidLabel(properties["proj:centroid"]));
+  push("Size on the ground", groundSizeLabel(properties));
+  push("Image size", imageSizeLabel(properties["proj:shape"]));
+  push("Projection", projectionLabel(properties));
+  push("File type", fileTypeLabel(feature.assets));
+  push("Producer", producerLabel(properties.providers));
   const platform = stringProp(properties, "platform");
-  if (platform) extras.push({ label: "Platform", value: platform });
+  if (platform) rows.push({ label: "Platform", value: platform });
   const grid = stringProp(properties, "grid:code");
-  if (grid) extras.push({ label: "Grid", value: grid });
+  if (grid) rows.push({ label: "Grid", value: grid });
   const mode = stringProp(properties, "sar:instrument_mode");
-  if (mode) extras.push({ label: "Radar mode", value: mode });
+  if (mode) rows.push({ label: "Radar mode", value: mode });
   const polarizations = properties["sar:polarizations"];
-  if (Array.isArray(polarizations) && polarizations.every((item) => typeof item === "string")) {
-    extras.push({ label: "Polarizations", value: polarizations.join(", ") });
+  if (Array.isArray(polarizations) && polarizations.every((item) => typeof item === "string") && polarizations.length > 0) {
+    rows.push({ label: "Polarizations", value: polarizations.join(", ") });
   }
   const sun = numberProp(properties, "view:sun_elevation");
-  if (sun != null) extras.push({ label: "Sun elevation", value: `${Math.round(sun)}°` });
-  return extras.slice(0, 6);
+  if (sun != null) rows.push({ label: "Sun elevation", value: `${Math.round(sun)}°` });
+  return rows;
+}
+
+const BAND_NAMES: Record<string, string> = {
+  red: "Red",
+  green: "Green",
+  blue: "Blue",
+  nir: "Near-infrared",
+  nir08: "Near-infrared",
+  nir09: "Near-infrared",
+  swir16: "Shortwave infrared 1",
+  swir22: "Shortwave infrared 2",
+  coastal: "Coastal aerosol",
+  rededge: "Red edge",
+  pan: "Panchromatic",
+  cirrus: "Cirrus",
+  yellow: "Yellow",
+  lwir: "Thermal infrared",
+  lwir11: "Thermal infrared 1",
+  lwir12: "Thermal infrared 2",
+};
+
+function bandList(properties: Record<string, unknown>, assets: Record<string, StacAsset> | undefined): string | null {
+  const bands = [...bandsOf(properties["eo:bands"])];
+  for (const asset of Object.values(assets ?? {})) bands.push(...bandsOf(asset["eo:bands"]));
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const band of bands) {
+    const key = (band.common_name ?? band.name ?? "").toLowerCase();
+    const label = BAND_NAMES[key] ?? titleBand(band.name ?? band.common_name ?? "");
+    if (!label || seen.has(label)) continue;
+    seen.add(label);
+    labels.push(label);
+  }
+  return labels.length > 0 ? labels.join(", ") : null;
+}
+
+function bandsOf(value: unknown): StacBand[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((band): band is StacBand => Boolean(band) && typeof band === "object");
+}
+
+function titleBand(value: string): string {
+  const cleaned = value.trim();
+  if (!cleaned) return "";
+  return cleaned.replace(/[_-]+/g, " ").replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+}
+
+const STATE_NAMES: Record<string, string> = {
+  al: "Alabama", ak: "Alaska", az: "Arizona", ar: "Arkansas", ca: "California", co: "Colorado", ct: "Connecticut",
+  de: "Delaware", dc: "District of Columbia", fl: "Florida", ga: "Georgia", hi: "Hawaii", id: "Idaho", il: "Illinois",
+  in: "Indiana", ia: "Iowa", ks: "Kansas", ky: "Kentucky", la: "Louisiana", me: "Maine", md: "Maryland", ma: "Massachusetts",
+  mi: "Michigan", mn: "Minnesota", ms: "Mississippi", mo: "Missouri", mt: "Montana", ne: "Nebraska", nv: "Nevada",
+  nh: "New Hampshire", nj: "New Jersey", nm: "New Mexico", ny: "New York", nc: "North Carolina", nd: "North Dakota",
+  oh: "Ohio", ok: "Oklahoma", or: "Oregon", pa: "Pennsylvania", ri: "Rhode Island", sc: "South Carolina", sd: "South Dakota",
+  tn: "Tennessee", tx: "Texas", ut: "Utah", vt: "Vermont", va: "Virginia", wa: "Washington", wv: "West Virginia",
+  wi: "Wisconsin", wy: "Wyoming", pr: "Puerto Rico", vi: "U.S. Virgin Islands",
+};
+
+function stateName(code: string | null): string | null {
+  if (!code) return null;
+  return STATE_NAMES[code.toLowerCase()] ?? code.toUpperCase();
+}
+
+function naipTileLabel(itemId: string): string | null {
+  const match = itemId.match(/^[a-z]{2}_[a-z]_(\d{5,8})_([nsew]{2})_/i);
+  if (!match?.[1] || !match[2]) return null;
+  return `${match[1]}, ${match[2].toUpperCase()} quarter`;
+}
+
+function centroidLabel(value: unknown): string | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as { lat?: unknown; lon?: unknown };
+  const lat = typeof record.lat === "number" ? record.lat : null;
+  const lon = typeof record.lon === "number" ? record.lon : null;
+  if (lat == null || lon == null || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  return `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+}
+
+function groundSizeLabel(properties: Record<string, unknown>): string | null {
+  const box = properties["proj:bbox"];
+  if (!Array.isArray(box) || box.length < 4 || !box.every((part) => typeof part === "number" && Number.isFinite(part))) return null;
+  const [minX, minY, maxX, maxY] = box as number[];
+  const spanX = Math.abs((maxX ?? 0) - (minX ?? 0));
+  const spanY = Math.abs((maxY ?? 0) - (minY ?? 0));
+  if (spanX === 0 || spanY === 0) return null;
+  const epsg = epsgNumber(properties);
+  const geographic = epsg === 4326 || (epsg == null && spanX <= 360 && spanY <= 180);
+  const lat = geographic ? ((minY ?? 0) + (maxY ?? 0)) / 2 : 0;
+  const widthKm = geographic ? spanX * 111.32 * Math.cos((lat * Math.PI) / 180) : spanX / 1000;
+  const heightKm = geographic ? spanY * 110.574 : spanY / 1000;
+  if (!Number.isFinite(widthKm) || !Number.isFinite(heightKm) || widthKm <= 0 || heightKm <= 0) return null;
+  return `${formatKm(widthKm)} km × ${formatKm(heightKm)} km (${formatAreaKm2(widthKm * heightKm)})`;
+}
+
+function formatKm(km: number): string {
+  if (km >= 100) return Math.round(km).toLocaleString("en-US");
+  if (km >= 10) return (Math.round(km * 10) / 10).toFixed(1);
+  return (Math.round(km * 100) / 100).toFixed(2);
+}
+
+function imageSizeLabel(value: unknown): string | null {
+  if (!Array.isArray(value) || value.length < 2) return null;
+  const [height, width] = value;
+  if (typeof height !== "number" || typeof width !== "number" || height <= 0 || width <= 0) return null;
+  return `${Math.round(width).toLocaleString("en-US")} × ${Math.round(height).toLocaleString("en-US")}`;
+}
+
+function projectionLabel(properties: Record<string, unknown>): string | null {
+  const numeric = epsgNumber(properties);
+  if (numeric == null) return null;
+  const code = `EPSG:${numeric}`;
+  const named = namedProjection(numeric);
+  return named ? `${named} (${code})` : code;
+}
+
+function epsgNumber(properties: Record<string, unknown>): number | null {
+  const direct = numberProp(properties, "proj:epsg");
+  if (direct != null) return direct;
+  const code = stringProp(properties, "proj:code");
+  const match = code?.match(/^EPSG:(\d+)$/i);
+  return match?.[1] ? Number(match[1]) : null;
+}
+
+function namedProjection(epsg: number): string | null {
+  if (epsg >= 26901 && epsg <= 26960) return `NAD83 / UTM zone ${epsg - 26900}N`;
+  if (epsg >= 32601 && epsg <= 32660) return `WGS 84 / UTM zone ${epsg - 32600}N`;
+  if (epsg >= 32701 && epsg <= 32760) return `WGS 84 / UTM zone ${epsg - 32700}S`;
+  if (epsg === 4326) return "WGS 84";
+  if (epsg === 3857) return "WGS 84 / Pseudo-Mercator";
+  if (epsg === 5070) return "NAD83 / Conus Albers";
+  return null;
+}
+
+function fileTypeLabel(assets: Record<string, StacAsset> | undefined): string | null {
+  if (!assets) return null;
+  const preferred = ["image", "visual", "vv", "vh", "red"];
+  for (const name of preferred) {
+    const label = readableFileType(assets[name]?.type);
+    if (label) return label;
+  }
+  for (const [name, asset] of Object.entries(assets)) {
+    if (name === "thumbnail") continue;
+    const label = readableFileType(asset.type);
+    if (label) return label;
+  }
+  return null;
+}
+
+function readableFileType(type: string | undefined): string | null {
+  if (!type) return null;
+  const lower = type.toLowerCase();
+  if (lower.includes("cloud-optimized")) return "Cloud-optimized GeoTIFF";
+  if (lower.includes("tiff") || lower.includes("geotiff")) return "GeoTIFF";
+  if (lower.includes("jp2") || lower.includes("jpeg2000")) return "JPEG 2000";
+  if (lower.includes("jpeg") || lower.includes("jpg")) return "JPEG";
+  if (lower.includes("png")) return "PNG";
+  return null;
+}
+
+function producerLabel(value: unknown): string | null {
+  if (!Array.isArray(value)) return null;
+  const names: string[] = [];
+  for (const provider of value) {
+    if (!provider || typeof provider !== "object") continue;
+    const record = provider as { name?: unknown; roles?: unknown };
+    const name = typeof record.name === "string" ? record.name.trim() : "";
+    const roles = Array.isArray(record.roles) ? record.roles.filter((role): role is string => typeof role === "string") : [];
+    if (name && roles.includes("producer") && !names.includes(name)) names.push(name);
+  }
+  return names.length > 0 ? names.join(", ") : null;
 }
 
 function stringProp(properties: Record<string, unknown>, key: string): string | null {

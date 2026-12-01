@@ -327,6 +327,7 @@ function Detail({ result, saved, onSave }: { result: ImageryResult; saved: boole
     ["Cloud", result.cloudLabel],
     ["License", result.licenseName ?? "Not provided"],
     ["Area", footprint ?? "Not provided"],
+    ...result.extras.map((extra): [string, string] => [extra.label, extra.value]),
   ];
   return (
     <div>
@@ -336,7 +337,7 @@ function Detail({ result, saved, onSave }: { result: ImageryResult; saved: boole
       ) : null}
       <dl className="mt-3">
         {rows.map(([label, value]) => (
-          <div key={label} className="grid grid-cols-[112px_1fr] gap-2 border-t border-black/6 py-2 text-[13px]">
+          <div key={label} className="grid grid-cols-[9.75rem_1fr] gap-2 border-t border-black/6 py-2 text-[13px]">
             <dt className="text-muted">{label}</dt>
             <dd>{value}</dd>
           </div>
@@ -356,18 +357,14 @@ function Detail({ result, saved, onSave }: { result: ImageryResult; saved: boole
           ) : null}
         </div>
       ) : null}
-      {result.extras.map((extra) => (
-        <p key={extra.label} className="mt-2 text-xs text-muted"><span className="text-ink">{extra.label}. </span>{extra.value}</p>
-      ))}
       {result.warnings.map((warning) => (
         <p key={warning} className="mt-2 rounded-xl bg-[#fff8eb] px-3 py-2 text-xs text-[#8a5a00]">{warning}</p>
       ))}
       <div className="mt-3 grid gap-2">
         {full[0] ? <AssetLinkButton asset={full[0]} primary /> : null}
-        {full.slice(1).map((asset) => <AssetLinkButton key={asset.id} asset={asset} />)}
-        {result.externalUrl ? (
+        {result.catalogLink && result.externalUrl ? (
           <a className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-medium" href={result.externalUrl} target="_blank" rel="noreferrer">
-            {result.catalogLink ? (result.externalLabel ?? "Open") : "Catalog"} <ExternalLink className="h-4 w-4" />
+            {result.externalLabel ?? "Open"} <ExternalLink className="h-4 w-4" />
           </a>
         ) : null}
         <button type="button" onClick={onSave} className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-black/10 text-sm font-medium">
