@@ -171,6 +171,68 @@ describe("catalog normalization", () => {
     expect(fullFileHref(result?.assets ?? [])).toContain("TCI.tif");
     expect(result?.licenseName).toBe("Copernicus Sentinel Data Legal Notice");
     expect(result?.needsOwnAccount).toBe(false);
+    expect(result?.extras.find((row) => row.label === "File type")?.value).toBe("GeoTIFF");
+  });
+
+  it("reads NAIP tile metadata and Sentinel-1 radar rows", () => {
+    const naip = stacItemToResult(
+      { ...profile, sourceId: "naip", providerName: "USDA", sourceName: "NAIP", collectionId: "naip", cloudApplicable: false },
+      {
+        id: "tx_m_2709721_se_14_060_20241010",
+        bbox: [-97.44, 27.62, -97.37, 27.69],
+        properties: {
+          datetime: "2024-10-10T00:00:00Z",
+          gsd: 0.6,
+          "naip:state": "tx",
+          "proj:code": "EPSG:26914",
+          "proj:centroid": { lat: 27.65624, lon: -97.40623 },
+          "proj:bbox": [653880, 3056436, 660540, 3063840],
+          "proj:shape": [12340, 11100],
+          providers: [{ name: "USDA Farm Service Agency", roles: ["producer", "licensor"] }],
+        },
+        assets: {
+          image: {
+            href: "https://naipeuwest.blob.core.windows.net/naip/example.tif",
+            type: "image/tiff; application=geotiff; profile=cloud-optimized",
+            "eo:bands": [
+              { name: "Red", common_name: "red" },
+              { name: "Green", common_name: "green" },
+              { name: "Blue", common_name: "blue" },
+              { name: "NIR", common_name: "nir", description: "near-infrared" },
+            ],
+          },
+        },
+      },
+    );
+    const rows = Object.fromEntries((naip?.extras ?? []).map((row) => [row.label, row.value]));
+    expect(rows.Bands).toBe("Red, Green, Blue, Near-infrared");
+    expect(rows.State).toBe("Texas");
+    expect(rows["Tile ID"]).toBe("2709721, SE quarter");
+    expect(rows.Center).toBe("27.65624, -97.40623");
+    expect(rows["Size on the ground"]).toBe("6.66 km × 7.40 km (49.3 km²)");
+    expect(rows["Image size"]).toBe("11,100 × 12,340");
+    expect(rows.Projection).toBe("NAD83 / UTM zone 14N (EPSG:26914)");
+    expect(rows["File type"]).toBe("Cloud-optimized GeoTIFF");
+    expect(rows.Producer).toBe("USDA Farm Service Agency");
+
+    const radar = stacItemToResult(
+      { ...profile, sourceId: "sentinel-1", sourceName: "Sentinel-1", cloudApplicable: false },
+      {
+        id: "S1A_IW_20241010T120000",
+        properties: {
+          datetime: "2024-10-10T12:00:00Z",
+          platform: "sentinel-1a",
+          "sar:instrument_mode": "IW",
+          "sar:polarizations": ["VV", "VH"],
+        },
+        assets: {
+          vv: { href: "https://example.com/vv.tif", type: "image/tiff; application=geotiff" },
+          vh: { href: "https://example.com/vh.tif", type: "image/tiff; application=geotiff" },
+        },
+      },
+    );
+    expect(radar?.extras.map((row) => row.label)).toEqual(["File type", "Platform", "Radar mode", "Polarizations"]);
+    expect(radar?.extras.find((row) => row.label === "Polarizations")?.value).toBe("VV, VH");
   });
 
   it("keeps paid catalogs as quotes and official portals as account links", () => {
