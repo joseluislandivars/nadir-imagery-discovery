@@ -27,12 +27,12 @@ export type Catalog = {
 
 export const LIMITATIONS = [
   "Nadir searches a fixed set of public catalogs. It does not index every satellite or aerial image.",
-  "Sentinel-2 and Sentinel-1 results come from Element 84 Earth Search, a public AWS mirror. Copernicus Data Space is only a link, and a free account is required there.",
+  "Sentinel-2 results come from Element 84 Earth Search, a public AWS mirror. Sentinel-1 results are 10 m RTC from the Microsoft Planetary Computer. Copernicus Data Space is only a link, and a free account is required there.",
   "Landsat, NAIP, HLS, and Copernicus DEM come from the Microsoft Planetary Computer mirror. USGS EarthExplorer is only a link, and a free USGS account is required there.",
   "OpenAerialMap only includes imagery people have uploaded. Most places have none.",
   "Maxar Open Data is a list of disaster-response events under a non-commercial license. It is not Maxar's commercial archive, and Nadir lists events rather than every scene inside them.",
   "PlanetScope, SkySat, Maxar commercial, and Airbus are quote-only. Nadir does not search those archives and cannot show a price.",
-  "Sentinel-2, Landsat, HLS, NAIP, and Copernicus DEM draw tiles from the original file. Sentinel-1 stays a browse image.",
+  "Sentinel-2, Landsat, HLS, NAIP, and Copernicus DEM draw tiles from the original file. Sentinel-1 draws false-color tiles from 10 m gamma0.",
   "The satellite basemap is only a reference mosaic for navigation. It is not one of the scenes in the results.",
 ];
 
@@ -118,7 +118,7 @@ export const CATALOGS: Catalog[] = [
     licenseUrl: "https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice",
     limitations: "Terrain-corrected gamma0. This is radar backscatter, not a color photograph.",
     modality: "Radar",
-    preview: "Quicklook fitted to the scene bounding box.",
+    preview: "False-color tiles from 10 m gamma0.",
     download: "10 m gamma0 GeoTIFFs from Planetary Computer. A polarization file is large.",
   },
   {

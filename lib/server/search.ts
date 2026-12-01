@@ -57,7 +57,7 @@ const PROFILES: Record<string, StacSourceProfile> = {
     downloads: "signed",
     hostLabel: "Planetary Computer",
     fullResolutionNote: "Full resolution is 10 m terrain-corrected gamma0, not a color photo.",
-    previewNote: "Quicklook fitted to the scene bounding box. It is not a precisely registered overlay.",
+    previewNote: "False-color tiles from 10 m gamma0. This is not the full-resolution download.",
     shareAccessNote: "This scene is on a public catalog. The recipient does not need a provider account. The file is large.",
   },
   landsat: {
