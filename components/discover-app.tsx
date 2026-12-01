@@ -743,7 +743,6 @@ export function DiscoverApp() {
               center={portalView.center}
               zoom={view.zoom}
               geometry={geometry}
-              pointSearch={searchKind === "point"}
               onClose={() => setPanelOpen(false)}
               onSelect={(id) => {
                 setSelectedId(id);

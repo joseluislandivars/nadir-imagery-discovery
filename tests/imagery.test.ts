@@ -383,24 +383,6 @@ describe("catalog normalization", () => {
     expect(visibleScenes([sharp], "paid", null, "newest")).toEqual([]);
   });
 
-  it("sorts overlap by how much of the search area a footprint covers", () => {
-    const search = bboxPolygon([0, 0, 2, 2]);
-    const full = { ...scene("full", { resolutionMeters: 30, cloudCover: 10, acquiredAt: "2020-01-01T00:00:00Z" }), footprint: bboxPolygon([0, 0, 2, 2]) };
-    const half = { ...scene("half", { resolutionMeters: 0.5, cloudCover: 0, acquiredAt: "2026-01-01T00:00:00Z" }), footprint: bboxPolygon([0, 0, 1, 2]) };
-    const none = { ...scene("none", { resolutionMeters: 1, cloudCover: 0, acquiredAt: "2026-06-01T00:00:00Z" }), footprint: bboxPolygon([5, 5, 6, 6]) };
-    expect(visibleScenes([half, none, full], "all", null, "overlap", 100, { geometry: search, point: false }).map((item) => item.id)).toEqual([
-      "full",
-      "half",
-      "none",
-    ]);
-    expect(coveragePercent(search, full.footprint)).toBeGreaterThan(95);
-    expect(coveragePercent(search, half.footprint)).toBeGreaterThan(40);
-    expect(coveragePercent(search, half.footprint)).toBeLessThan(60);
-    const fine = scene("fine", { resolutionMeters: 0.6, cloudCover: 20, acquiredAt: "2020-01-01T00:00:00Z" });
-    const coarse = scene("coarse", { resolutionMeters: 30, cloudCover: 0, acquiredAt: "2026-01-01T00:00:00Z" });
-    expect(visibleScenes([coarse, fine], "all", null, "overlap", 100, { geometry: null, point: true }).map((item) => item.id)).toEqual(["fine", "coarse"]);
-  });
-
   it("keeps a coordinate only when the footprint contains it, and a polygon only when it truly intersects", () => {
     const footprint = bboxPolygon([0, 0, 2, 2]);
     expect(geometryContainsPoint(footprint, 1, 1)).toBe(true);

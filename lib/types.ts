@@ -157,7 +157,7 @@ export type ShareState = {
 };
 
 export type AccessFilter = "all" | "free" | "paid";
-export type ResultSort = "newest" | "sharpest" | "overlap" | "clearest";
+export type ResultSort = "newest" | "sharpest" | "clearest";
 
 export type SearchMatch = "area" | "point" | "polygon";
 export type BasemapId = "satellite" | "cloudless" | "streets" | "none";
