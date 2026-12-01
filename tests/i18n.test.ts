@@ -63,6 +63,12 @@ describe("language", () => {
     expect(translate("es", "Download weather")).toBe("Descargar clima");
     expect(translate("pt", "Download weather")).toBe("Baixar clima");
     expect(translate("en", "Download weather")).toBe("Download weather");
+    expect(translate("es", "Cloud over your area")).toBe("Nubes en tu área");
+    expect(translate("es", "Cloud (whole tile)")).toBe("Nubes (tesela completa)");
+    expect(translate("pt", "Cloud over your area")).toBe("Nuvens na sua área");
+    expect(translate("pt", "Cloud (whole tile)")).toBe("Nuvens (bloco inteiro)");
+    expect(translate("en", "Cloud over your area")).toBe("Cloud over your area");
+    expect(translate("en", "Cloud (whole tile)")).toBe("Cloud (whole tile)");
     expect(translate("pt", "Download selected ({n})")).toBe("Baixar selecionadas ({n})");
     expect(translate("es", "Newest")).toBe("Más reciente");
     expect(translate("es", "Oldest")).toBe("Más antigua");

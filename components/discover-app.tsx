@@ -28,6 +28,7 @@ import { parseAreaFile } from "@/lib/files";
 import { defaultDateRange, formatAreaKm2, formatPointLabel } from "@/lib/format";
 import { AreaError, aoiCacheKey, areaKm2, bboxPolygon, boxAround, centroid, geometryBBox, MAX_AREA_KM2, pointSearchGeometry, validateAndCleanGeometry } from "@/lib/geo";
 import { requestDeviceLocation } from "@/lib/locate";
+import { nldasLand } from "@/lib/nldas-land";
 import { measureAfterContextMenu, measureAnchor, measureFeatures, measureLabel, type AreaUnit, type DistanceUnit, type LngLat, type MeasureMode } from "@/lib/measure";
 import { areaAttributes, geometryFile, measurementFeature, type ExportFeature } from "@/lib/geometry-export";
 import { aoiExceedsUpscale, upscaleRequestOpen } from "@/lib/upscale";
@@ -555,6 +556,12 @@ export function DiscoverApp() {
   }
 
   function chooseScene(id: string, detail: boolean) {
+    if (!detail && id === selectedId) {
+      setSelectedId(null);
+      setDetailOpen(false);
+      setNdvi(false);
+      return;
+    }
     setSelectedId(id);
     setDetailOpen(detail);
     setPreviewHidden(false);
@@ -978,6 +985,12 @@ export function DiscoverApp() {
       cloudById[sceneId] = value.cloud;
     }
   }
+  if (geometry) {
+    for (const result of results) {
+      if (result.sourceId !== "sentinel-2" || typeof result.areaCloudCover !== "number") continue;
+      if (cloudById[result.id] == null) cloudById[result.id] = result.areaCloudCover;
+    }
+  }
   const selectedCandidate = findSelected(results, portalView, selectedId);
   const selectedClear = selectedCandidate ? (geometry ? clearById[selectedCandidate.id] : null) : null;
   const selectedCloud = selectedCandidate ? (geometry ? cloudById[selectedCandidate.id] : null) : null;
@@ -1135,7 +1148,7 @@ export function DiscoverApp() {
               </button>
             </div>
           ) : null}
-          {weatherAt ? (
+          {weatherAt && nldasLand(weatherAt.lat, weatherAt.lon) ? (
             <button
               type="button"
               className="glass pointer-events-auto inline-flex h-11 items-center rounded-full px-4 text-sm font-medium leading-none disabled:opacity-60"

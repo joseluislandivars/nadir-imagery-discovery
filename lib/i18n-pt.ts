@@ -99,6 +99,8 @@ export const PT: Record<string, string> = {
   Date: "Data",
   Resolution: "Resolução",
   Cloud: "Nuvens",
+  "Cloud over your area": "Nuvens na sua área",
+  "Cloud (whole tile)": "Nuvens (bloco inteiro)",
   "AOI clear %": "% livre da área",
   License: "Licença",
   "Not provided": "Não informado",

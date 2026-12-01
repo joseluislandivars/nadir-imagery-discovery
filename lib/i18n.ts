@@ -131,6 +131,8 @@ export const ES: Record<string, string> = {
   Date: "Fecha",
   Resolution: "Resolución",
   Cloud: "Nubosidad",
+  "Cloud over your area": "Nubes en tu área",
+  "Cloud (whole tile)": "Nubes (tesela completa)",
   "AOI clear %": "% despejado del área",
   License: "Licencia",
   "Not provided": "No indicado",
@@ -584,6 +586,20 @@ export function fill(language: Locale, template: string, values: Record<string, 
 export function shownAcquired(iso: string | null, label: string, language: Locale): string {
   if (!iso) return translate(language, label);
   return formatAcquired(iso, /\d:\d/.test(label), language);
+}
+
+export function shownCloudPair(result: ImageryResult, aoiCloud?: number | null): { area: string; tile: string } | null {
+  if (result.sourceId !== "sentinel-2" || aoiCloud == null || !Number.isFinite(aoiCloud)) return null;
+  return {
+    area: formatCloudCover(aoiCloud, true),
+    tile: result.cloudCover == null ? result.cloudLabel : formatCloudCover(result.cloudCover, true),
+  };
+}
+
+export function shownCloudPairLabel(result: ImageryResult, language: Locale, aoiCloud?: number | null): string | null {
+  const pair = shownCloudPair(result, aoiCloud);
+  if (!pair) return null;
+  return `${translate(language, "Cloud over your area")} ${translate(language, pair.area)} · ${translate(language, "Cloud (whole tile)")} ${translate(language, pair.tile)}`;
 }
 
 export function shownCloudLabel(result: ImageryResult, aoiClear?: number | null, aoiCloud?: number | null): string {

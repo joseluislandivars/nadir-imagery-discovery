@@ -21,7 +21,7 @@ import { UPSCALE_SOURCE_IDS, upscaleModelFor } from "@/lib/upscale";
 import { visibleScenes, withinCloudLimit } from "@/lib/view-results";
 import type { AccessFilter, AreaGeometry, Favorite, ImageryResult, ResultSort, SourceStatus } from "@/lib/types";
 import { useFill, useLocale, useT } from "@/components/locale";
-import { shownAcquired, shownCloudLabel, shownSceneLine, translate, type Locale } from "@/lib/i18n";
+import { shownAcquired, shownCloudLabel, shownCloudPair, shownSceneLine, translate, type Locale } from "@/lib/i18n";
 import { Slider } from "@/components/ui/slider";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
@@ -484,7 +484,9 @@ function SceneRow({
   const locale = useLocale();
   const className = cn("flex w-full min-w-0 items-center gap-1 overflow-hidden rounded-2xl px-1 py-2 text-left hover:bg-black/5", current && "bg-black/[0.06] ring-1 ring-inset ring-black/15");
   const quoteHref = result.priceKind === "quote" ? result.externalUrl : null;
-  const body = <SceneRowBody result={result} cloud={cloud} aoiCloud={aoiCloud} />;
+  const pair = shownCloudPair(result, aoiCloud);
+  const pairLabel = pair ? `${t("Cloud over your area")} ${t(pair.area)} · ${t("Cloud (whole tile)")} ${t(pair.tile)}` : null;
+  const body = <SceneRowBody result={result} cloud={cloud} aoiCloud={aoiCloud} pairLabel={pairLabel} />;
   return (
     <div className={className}>
       {selectable ? (
@@ -492,7 +494,7 @@ function SceneRow({
           type="button"
           role="checkbox"
           aria-checked={checked}
-          aria-label={shownSceneLine(result, locale, cloud, aoiCloud)}
+          aria-label={pairLabel ? `${shownSceneLine(result, locale, cloud, aoiCloud)}. ${pairLabel}` : shownSceneLine(result, locale, cloud, aoiCloud)}
           className="grid h-11 w-11 shrink-0 place-items-center"
           onClick={onToggle}
         >
@@ -515,7 +517,7 @@ function SceneRow({
   );
 }
 
-function SceneRowBody({ result, cloud, aoiCloud }: { result: ImageryResult; cloud?: number | null; aoiCloud?: number | null }) {
+function SceneRowBody({ result, cloud, aoiCloud, pairLabel }: { result: ImageryResult; cloud?: number | null; aoiCloud?: number | null; pairLabel?: string | null }) {
   const t = useT();
   const locale = useLocale();
   return (
@@ -536,8 +538,13 @@ function SceneRowBody({ result, cloud, aoiCloud }: { result: ImageryResult; clou
           <span className="shrink-0 text-xs text-muted">{t(result.priceLabel)}</span>
         </span>
         <span className="mt-0.5 block min-w-0 truncate text-[13px] text-muted">
-          {shownSceneLine(result, locale, cloud, aoiCloud)}
+          {pairLabel ? `${shownAcquired(result.acquiredAt, result.acquiredLabel, locale)} · ${t(result.resolutionLabel)}` : shownSceneLine(result, locale, cloud, aoiCloud)}
         </span>
+        {pairLabel ? (
+          <span className="mt-0.5 block min-w-0 truncate text-[12px] text-muted" title={pairLabel}>
+            {pairLabel}
+          </span>
+        ) : null}
       </span>
     </>
   );
@@ -579,10 +586,17 @@ function Detail({
   const upscale = UPSCALE_SOURCE_IDS.has(result.sourceId) ? upscaleModelFor(result.sourceId) : null;
   const account = sceneAccountLink(result);
   const footprint = result.footprint ? formatAreaKm2(areaKm2(result.footprint), locale) : null;
+  const pair = shownCloudPair(result, geometry && result.sourceId === "sentinel-2" ? aoiCloud : null);
+  const cloudRows: [string, string][] = pair
+    ? [
+        ["Cloud over your area", t(pair.area)],
+        ["Cloud (whole tile)", t(pair.tile)],
+      ]
+    : [["Cloud", t(shownCloudLabel(result, clear, aoiCloud))]];
   const rows: [string, string][] = [
     ["Date", shownAcquired(result.acquiredAt, result.acquiredLabel, locale)],
     ["Resolution", t(result.resolutionLabel)],
-    ["Cloud", t(shownCloudLabel(result, clear, aoiCloud))],
+    ...cloudRows,
     ...(clear != null ? [["AOI clear %", `${Math.round(clear)}%`] as [string, string]] : []),
     ["License", t(result.licenseName ?? "Not provided")],
     ["Area", footprint ?? t("Not provided")],
