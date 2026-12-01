@@ -176,12 +176,15 @@ function previewOf(
   const tiles = profile.preview === "tiles" || (profile.sourceId === "sentinel-2" && Boolean(feature.assets?.visual?.href));
   if (tiles) {
     const latitude = ((feature.bbox?.[1] ?? 0) + (feature.bbox?.[3] ?? 0)) / 2;
-    const fallback = profile.preview === "tiles" || thumb?.href
-      ? `/api/imagery/preview?source=${encodeURIComponent(profile.sourceId)}&item=${encodeURIComponent(itemId)}`
-      : null;
+    const hls = profile.sourceId === "hls";
+    const fallback = hls
+      ? null
+      : profile.preview === "tiles" || thumb?.href
+        ? `/api/imagery/preview?source=${encodeURIComponent(profile.sourceId)}&item=${encodeURIComponent(itemId)}`
+        : null;
     return {
       type: "tiles",
-      pathTemplate: `/api/imagery/tiles?source=${encodeURIComponent(profile.sourceId)}&item=${encodeURIComponent(itemId)}&z={z}&x={x}&y={y}`,
+      pathTemplate: `/api/imagery/tiles?source=${encodeURIComponent(profile.sourceId)}&item=${encodeURIComponent(itemId)}&z={z}&x={x}&y={y}${hls ? "&flat=1" : ""}`,
       tileSize: 256,
       maxZoom: nativeTileZoom(resolutionMeters ?? profile.fallbackResolutionMeters, latitude),
       fallbackPath: fallback,

@@ -42,9 +42,28 @@ export async function stackRtcImages(
   let cursor = 0;
   try {
     for (let tileY = 0; tileY < tilesY; tileY += 1) {
+      if (signal?.aborted) throw new AreaError("That download is not available.");
+      const top = tileY * TILE;
+      const bottom = Math.min(height, top + TILE);
+      const vvRow = await readWindow(vv, 0, top, width, bottom, nodata);
+      const vhRow = await readWindow(vh, 0, top, width, bottom, nodata);
+      const cols = width;
+      const rows = bottom - top;
       for (let tileX = 0; tileX < tilesX; tileX += 1) {
-        if (signal?.aborted) throw new AreaError("That download is not available.");
-        const samples = await readTile(vv, vh, tileX * TILE, tileY * TILE, width, height, nodata);
+        const samples = new Float32Array(TILE * TILE * 2);
+        samples.fill(Number.NaN);
+        const left = tileX * TILE;
+        const tileCols = Math.min(TILE, width - left);
+        for (let row = 0; row < rows; row += 1) {
+          const sourceBase = row * cols + left;
+          let target = row * TILE * 2;
+          for (let col = 0; col < tileCols; col += 1) {
+            const source = sourceBase + col;
+            samples[target] = measured(vvRow[source], nodata);
+            samples[target + 1] = measured(vhRow[source], nodata);
+            target += 2;
+          }
+        }
         const compressed = deflateSync(encodeFloatPredictor(samples, TILE, TILE, 2));
         await handle.write(compressed, 0, compressed.length, cursor);
         counts.push(compressed.length);
@@ -118,34 +137,6 @@ export async function stackRtcImages(
     },
   });
   return { stream, totalBytes: plan.totalBytes };
-}
-
-async function readTile(
-  vv: GeoTIFFImage,
-  vh: GeoTIFFImage,
-  left: number,
-  top: number,
-  width: number,
-  height: number,
-  nodata: number,
-): Promise<Float32Array> {
-  const right = Math.min(width, left + TILE);
-  const bottom = Math.min(height, top + TILE);
-  const vvValues = await readWindow(vv, left, top, right, bottom, nodata);
-  const vhValues = await readWindow(vh, left, top, right, bottom, nodata);
-  const out = new Float32Array(TILE * TILE * 2);
-  out.fill(Number.NaN);
-  const cols = right - left;
-  const rows = bottom - top;
-  for (let row = 0; row < rows; row += 1) {
-    for (let col = 0; col < cols; col += 1) {
-      const source = row * cols + col;
-      const target = (row * TILE + col) * 2;
-      out[target] = measured(vvValues[source], nodata);
-      out[target + 1] = measured(vhValues[source], nodata);
-    }
-  }
-  return out;
 }
 
 function measured(value: number | undefined, nodata: number): number {

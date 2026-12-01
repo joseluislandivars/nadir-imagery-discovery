@@ -28,6 +28,7 @@ import { AreaError, areaKm2, bboxPolygon, boxAround, centroid, geometryBBox, MAX
 import { requestDeviceLocation } from "@/lib/locate";
 import { measureAfterContextMenu, measureAnchor, measureFeatures, measureLabel, type AreaUnit, type DistanceUnit, type LngLat, type MeasureMode } from "@/lib/measure";
 import { CLIP_SOURCES, areaDownloadHref } from "@/lib/downloads";
+import { needsPreparedDownload, savePreparedDownload } from "@/lib/prepare-download";
 import { HlsBands } from "@/components/hls-bands";
 import { ReflectanceLinks } from "@/components/reflectance-links";
 import { areaAttributes, geometryFile, measurementFeature, type ExportFeature } from "@/lib/geometry-export";
@@ -970,7 +971,7 @@ export function DiscoverApp() {
                 className="inline-flex h-11 min-w-0 items-center truncate bg-transparent p-0 text-left text-sm leading-none"
                 onClick={() => setAoiShown(nextAoiShown("show"))}
               >
-                {searchKind === "point" ? (placeLabel ?? t("Location")) : `${placeLabel ? t(placeLabel) : t("Search area")} · ${formatAreaKm2(areaKm2(geometry))}`}
+                {searchKind === "point" ? (placeLabel ?? t("Location")) : `${placeLabel ? t(placeLabel) : t("Search area")} · ${formatAreaKm2(areaKm2(geometry), locale)}`}
               </button>
               <button type="button" className="inline-flex h-11 shrink-0 items-center bg-transparent p-0 text-sm font-medium leading-none text-blue" onClick={saveArea}>{areaSaved ? t("Saved") : t("Save")}</button>
               <button
@@ -1040,7 +1041,16 @@ export function DiscoverApp() {
                   </a>
                 ) : null}
                 {selected.sourceId === "hls" ? null : downloadHref ? (
-                  <a className="inline-flex h-7 items-center text-[11px] font-medium leading-none text-blue" href={downloadHref} download>
+                  <a
+                    className="inline-flex h-7 items-center text-[11px] font-medium leading-none text-blue"
+                    href={downloadHref}
+                    download
+                    onClick={(event) => {
+                      if (!needsPreparedDownload(downloadHref)) return;
+                      event.preventDefault();
+                      void savePreparedDownload(downloadHref);
+                    }}
+                  >
                     {areaHref ? t("Download full scene") : t("Download")}
                   </a>
                 ) : null}

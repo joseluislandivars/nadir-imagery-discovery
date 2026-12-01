@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { formatAreaKm2 } from "@/lib/format";
 import { areaKm2, geometryBBox } from "@/lib/geo";
 import { CLIP_SOURCES, areaDownloadHref } from "@/lib/downloads";
+import { needsPreparedDownload, savePreparedDownload } from "@/lib/prepare-download";
 import { fullFileHref } from "@/lib/tiles";
 import { HlsBands } from "@/components/hls-bands";
 import { ReflectanceLinks } from "@/components/reflectance-links";
@@ -459,7 +460,7 @@ function Detail({
   const download = result.assets.find((asset) => asset.role === "full" && (asset.downloadPath || asset.href));
   const upscale = UPSCALE_SOURCE_IDS.has(result.sourceId) ? upscaleModelFor(result.sourceId) : null;
   const account = sceneAccountLink(result);
-  const footprint = result.footprint ? formatAreaKm2(areaKm2(result.footprint)) : null;
+  const footprint = result.footprint ? formatAreaKm2(areaKm2(result.footprint), locale) : null;
   const rows: [string, string][] = [
     ["Date", shownAcquired(result.acquiredAt, result.acquiredLabel, locale)],
     ["Resolution", t(result.resolutionLabel)],
@@ -562,7 +563,16 @@ function AssetLinkButton({ asset }: { asset: ImageryResult["assets"][number] }) 
   const href = asset.downloadPath ?? asset.href;
   if (!href) return null;
   return (
-    <a href={href} download className="flex h-11 items-center justify-center rounded-full bg-blue px-3 text-sm font-medium text-white">
+    <a
+      href={href}
+      download
+      className="flex h-11 items-center justify-center rounded-full bg-blue px-3 text-sm font-medium text-white"
+      onClick={(event) => {
+        if (!needsPreparedDownload(href)) return;
+        event.preventDefault();
+        void savePreparedDownload(href);
+      }}
+    >
       {t("Download")}
     </a>
   );
