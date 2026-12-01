@@ -1,4 +1,4 @@
-import { formatAcquired } from "@/lib/format";
+import { formatAcquired, formatGroupedNumber } from "@/lib/format";
 import type { ImageryResult } from "@/lib/types";
 
 export type Locale = "en" | "es";
@@ -48,8 +48,8 @@ const ES: Record<string, string> = {
   Streets: "Calles",
   None: "Ninguno",
   "Upload an area": "Subir un área",
-  Boundary: "Límite",
-  "GeoJSON, KML, KMZ, or zipped shapefile.": "GeoJSON, KML, KMZ o shapefile comprimido.",
+  Boundary: "Subir área",
+  "GeoJSON, KML, KMZ, or zipped shapefile.": "GeoJSON, KML, KMZ o shapefile (.zip).",
   "Choose file": "Elegir archivo",
   "The file could not be used.": "No se pudo usar el archivo.",
   "Enter coordinates": "Escribir coordenadas",
@@ -80,7 +80,7 @@ const ES: Record<string, string> = {
   Hide: "Ocultar",
   "Download area": "Descargar área",
   "Download full scene": "Descargar escena completa",
-  Download: "Descargar",
+  Download: "Descargar escena completa",
   "Share this view": "Compartir esta vista",
   Copied: "Copiado",
   "Copy link": "Copiar enlace",
@@ -105,7 +105,7 @@ const ES: Record<string, string> = {
   Sort: "Ordenar",
   "Date, newest": "Fecha, más reciente",
   "Resolution, finest": "Resolución, más fina",
-  "Cloud cover, clearest": "Nubes, más despejado",
+  "Cloud cover, clearest": "Nubosidad, menor primero",
   "Area saved": "Área guardada",
   "Save area": "Guardar área",
   Sources: "Fuentes",
@@ -114,16 +114,16 @@ const ES: Record<string, string> = {
   "No scenes. Widen the dates or the area.": "No hay escenas. Amplía las fechas o el área.",
   Portals: "Portales",
   Quotes: "Cotizaciones",
-  Link: "Enlace",
+  Link: "Portal",
   "Not searched": "No buscado",
   Date: "Fecha",
   Resolution: "Resolución",
-  Cloud: "Nubes",
+  Cloud: "Nubosidad",
   "AOI clear %": "% despejado del área",
   License: "Licencia",
   "Not provided": "No indicado",
   "Not applicable": "No aplica",
-  "Download 4× upscale": "Descargar ampliación 4×",
+  "Download 4× upscale": "Descargar (ampliado 4×)",
   "Visual only, not reflectance": "Solo visual, no es reflectancia",
   "Creating 4× file…": "Creando archivo 4×…",
   "Area too large for 4×. Draw a smaller area.": "El área es demasiado grande para 4×. Dibuja un área más chica.",
@@ -144,7 +144,7 @@ const ES: Record<string, string> = {
   "Preview. ": "Vista previa. ",
   "Download. ": "Descarga. ",
   "License. ": "Licencia. ",
-  "Limit. ": "Límite. ",
+  "Limit. ": "Limitación. ",
   "What this does not cover": "Qué no cubre",
   "Developed by Jose Luis Landivar Scott, Texas A&M AgriLife Research": "Desarrollado por Jose Luis Landivar Scott, Texas A&M AgriLife Research",
   "How to cite: Landivar Scott, Jose Luis. Nadir. Texas A&M AgriLife Research, 2026.": "Cómo citar: Landivar Scott, Jose Luis. Nadir. Texas A&M AgriLife Research, 2026.",
@@ -160,8 +160,8 @@ const ES: Record<string, string> = {
   "Provider link": "Enlace del proveedor",
   segment: "tramo",
   Opacity: "Opacidad",
-  Coastal: "Costera",
-  Cirrus: "Cirro",
+  Coastal: "Aerosol costero",
+  Cirrus: "Cirros",
   Fmask: "Fmask",
   Thermal: "Térmica",
   "Red edge": "Borde rojo",
@@ -172,7 +172,9 @@ const ES: Record<string, string> = {
   "Reflectance (L2A)": "Reflectancia (L2A)",
   "Red edge and SWIR": "Borde rojo y SWIR",
   SCL: "SCL",
+  All: "Todo",
   Free: "Gratis",
+  Paid: "De pago",
   "Free account": "Cuenta gratis",
   "Quote required": "Se requiere cotización",
   "Open download": "Descarga abierta",
@@ -226,7 +228,7 @@ const ES: Record<string, string> = {
   "Simplifying the polygon removed its boundary.": "Al simplificar el polígono se perdió su límite.",
   "The file is empty.": "El archivo está vacío.",
   "Files need to be 20 MB or smaller.": "Los archivos deben pesar 20 MB o menos.",
-  "Use a GeoJSON, KML, KMZ, or zipped shapefile.": "Usa un GeoJSON, KML, KMZ o shapefile comprimido.",
+  "Use a GeoJSON, KML, KMZ, or zipped shapefile.": "Usa un GeoJSON, KML, KMZ o shapefile (.zip).",
   "This KML file could not be read.": "No se pudo leer este archivo KML.",
   "No polygon was found. Points and lines cannot define a search area.": "No se encontró un polígono. Los puntos y las líneas no definen un área de búsqueda.",
   "No polygon was found in this file.": "No se encontró un polígono en este archivo.",
@@ -262,6 +264,7 @@ const ES: Record<string, string> = {
   Red: "Rojo",
   Green: "Verde",
   Blue: "Azul",
+  "Near infrared": "Infrarrojo cercano",
   "Near-infrared": "Infrarrojo cercano",
   "Shortwave infrared 1": "Infrarrojo de onda corta 1",
   "Shortwave infrared 2": "Infrarrojo de onda corta 2",
@@ -282,10 +285,10 @@ const ES: Record<string, string> = {
   "File type": "Tipo de archivo",
   Producer: "Productor",
   Platform: "Plataforma",
-  Grid: "Grilla",
+  Grid: "Cuadrícula",
   "Radar mode": "Modo de radar",
   Polarizations: "Polarizaciones",
-  "Sun elevation": "Elevación del sol",
+  "Sun elevation": "Elevación solar",
   "Cloud-optimized GeoTIFF": "GeoTIFF optimizado para la nube",
   "WGS 84": "WGS 84",
   "WGS 84 / Pseudo-Mercator": "WGS 84 / Seudo-Mercator",
@@ -366,13 +369,13 @@ const ES: Record<string, string> = {
   "Elevation tiles for this tile. This is not the full-resolution download.": "Mosaicos de elevación de esta tesela. No es la descarga de resolución completa.",
   "Copernicus DEM is public. Nadir asks Planetary Computer for a short-lived download link. No account is required.": "Copernicus DEM es público. Nadir pide a Planetary Computer un enlace de descarga de corta duración. No hace falta una cuenta.",
   "Free to use. Please attribute Copernicus Sentinel data.": "Uso libre. Atribuye los datos Copernicus Sentinel.",
-  "Copernicus Sentinel Data Legal Notice": "Copernicus Sentinel Data Legal Notice",
+  "Copernicus Sentinel Data Legal Notice": "Aviso legal de datos Copernicus Sentinel",
   "LP DAAC data policy": "Política de datos de LP DAAC",
   "Copernicus license": "Licencia de Copernicus",
   "Global optical imagery, about every 5 days.": "Imágenes ópticas globales, aproximadamente cada 5 días.",
   "Earth's land and coastal waters. Each scene is a 100 km tile.": "Tierras y aguas costeras. Cada escena es una tesela de 100 km.",
   "10 m true color. Other bands are 20 m or 60 m.": "Color verdadero de 10 m. Las otras bandas son de 20 m o 60 m.",
-  "Free under the Copernicus Sentinel Data Legal Notice. Attribution is requested.": "Gratis según el Copernicus Sentinel Data Legal Notice. Se pide atribución.",
+  "Free under the Copernicus Sentinel Data Legal Notice. Attribution is requested.": "Gratis según el Aviso legal de datos Copernicus Sentinel. Se pide atribución.",
   "The legacy pre-Collection-1 catalog is not searched, so the same pass is not listed twice.": "No se busca el catálogo anterior a Collection 1, para no listar dos veces el mismo paso.",
   Optical: "Óptica",
   "Browse JPEG fitted to the scene bounding box.": "JPEG de vista previa ajustado al recuadro de la escena.",
@@ -397,12 +400,12 @@ const ES: Record<string, string> = {
   "10 m gamma0 GeoTIFFs from Planetary Computer. A polarization file is large.": "GeoTIFF de gamma0 a 10 m desde Planetary Computer. Un archivo de polarización es grande.",
   "Terrain-corrected gamma0. This is radar backscatter, not a color photograph.": "Gamma0 corregido por el terreno. Es retrodispersión de radar, no una fotografía a color.",
   "Harmonized Landsat and Sentinel-2 surface reflectance.": "Reflectancia de superficie armonizada de Landsat y Sentinel-2.",
-  "Global land. Each scene is one Sentinel-2 tile, from Landsat or Sentinel-2.": "Tierra a nivel global. Cada escena es una tesela Sentinel-2, de Landsat o de Sentinel-2.",
+  "Global land. Each scene is one Sentinel-2 tile, from Landsat or Sentinel-2.": "Cada escena es una tesela de 30 m armonizada de Landsat y Sentinel-2",
   "30 m.": "30 m.",
   "HLSL30 and HLSS30 version 2.0 are searched together. There is no single true-color file.": "Se buscan juntos HLSL30 y HLSS30 versión 2.0. No hay un solo archivo en color verdadero.",
   "The red band through a short-lived Planetary Computer link. No account.": "La banda roja, con un enlace de corta duración de Planetary Computer. Sin cuenta.",
   "Global elevation. One product, not a dated satellite pass.": "Elevación global. Un producto, no un paso fechado del satélite.",
-  "Earth's land. Each result is a one-degree tile that meets the area.": "Tierras del planeta. Cada resultado es una tesela de un grado que toca el área.",
+  "Earth's land. Each result is a one-degree tile that meets the area.": "Tierras emergidas de todo el planeta. Cada resultado es una tesela de un grado que toca el área.",
   "Free under the Copernicus license. Attribution is requested.": "Gratis según la licencia de Copernicus. Se pide atribución.",
   "The date is the product date. The search dates do not hide this layer.": "La fecha es la del producto. Las fechas de búsqueda no ocultan esta capa.",
   Elevation: "Elevación",
@@ -426,11 +429,11 @@ const ES: Record<string, string> = {
   "The same Sentinel-2 and Sentinel-1 missions Nadir searches through the public AWS mirror.": "Las mismas misiones Sentinel-2 y Sentinel-1 que Nadir busca en el espejo público de AWS.",
   "About 10 m for Sentinel-2 true color and about 20 m for Sentinel-1 radar.": "Unos 10 m para el color verdadero de Sentinel-2 y unos 20 m para el radar de Sentinel-1.",
   "Open Copernicus Browser": "Abrir Copernicus Browser",
-  "Free under the Copernicus Sentinel Data Legal Notice after you register.": "Gratis según el Copernicus Sentinel Data Legal Notice después de registrarte.",
+  "Free under the Copernicus Sentinel Data Legal Notice after you register.": "Gratis según el Aviso legal de datos Copernicus Sentinel después de registrarte.",
   "This portal is not queried. Use a searched Sentinel scene to preview and download the public mirror. A shared link does not sign the recipient into Copernicus.": "Este portal no se consulta. Usa una escena Sentinel ya buscada para ver y descargar el espejo público. Un enlace compartido no inicia la sesión de Copernicus.",
   "Optical and radar": "Óptica y radar",
   "Not from this card. Select a searched Sentinel scene for a preview.": "No desde esta ficha. Elige una escena Sentinel buscada para ver una vista previa.",
-  "Sign in at Copernicus Data Space and download from their archive with your own free account.": "Entra a Copernicus Data Space y descarga de su archivo con tu propia cuenta gratis.",
+  "Sign in at Copernicus Data Space and download from their archive with your own free account.": "Entra a Copernicus Data Space y descarga desde su archivo con tu propia cuenta gratis.",
   "Official USGS catalog. Downloads need a free account.": "Catálogo oficial de USGS. Las descargas necesitan una cuenta gratis.",
   "Landsat worldwide, plus other USGS collections Nadir does not search.": "Landsat en todo el mundo, más otras colecciones de USGS que Nadir no busca.",
   "Landsat optical bands are 30 m. Other USGS collections differ.": "Las bandas ópticas de Landsat son de 30 m. Las otras colecciones de USGS varían.",
@@ -482,7 +485,7 @@ const ES: Record<string, string> = {
   "Sentinel-2, Landsat, HLS, NAIP, and Copernicus DEM draw tiles from the original file. Sentinel-1 draws false-color tiles from 10 m gamma0.": "Sentinel-2, Landsat, HLS, NAIP y Copernicus DEM dibujan mosaicos a partir del archivo original. Sentinel-1 dibuja mosaicos en falso color a partir de gamma0 de 10 m.",
   "The satellite basemap is only a reference mosaic for navigation. It is not one of the scenes in the results.": "El mapa base satelital es solo un mosaico de referencia para navegar. No es una de las escenas de los resultados.",
   "Search {name}": "Buscar {name}",
-  "Cloud cover up to {n}%": "Nubes hasta {n}%",
+  "Cloud cover up to {n}%": "Nubosidad máxima: {n}%",
   "Opacity {n}%": "Opacidad {n}%",
   "{n} scenes": "{n} escenas",
   "Try {name}": "Probar {name}",
@@ -510,12 +513,16 @@ const PATTERNS: { pattern: RegExp; replace: string }[] = [
     replace: "Al zip del shapefile le falta $1. Incluye los archivos .shp, .dbf, .shx y .prj.",
   },
   { pattern: /^(\d+), ([NSEW]{2}) quarter$/, replace: "$1, cuadrante $2" },
-  { pattern: /^(NAD83|WGS 84) \/ UTM zone (\d+[NS])$/, replace: "$1 / zona UTM $2" },
+  { pattern: /UTM zone (\d+[NS])/, replace: "UTM zona $1" },
   { pattern: /^(\d+) scenes$/, replace: "$1 escenas" },
 ];
 
 export function translate(language: Locale, text: string): string {
   if (language === "en" || !text) return text;
+  return localizeSpanish(translated(text));
+}
+
+function translated(text: string): string {
   const exact = ES[text];
   if (exact) return exact;
   for (const { pattern, replace } of PATTERNS) {
@@ -524,9 +531,37 @@ export function translate(language: Locale, text: string): string {
   if (text.includes("\nsegment ")) return text.replaceAll("\nsegment ", `\n${ES.segment} `);
   if (text.includes(", ")) {
     const parts = text.split(", ");
-    if (parts.length > 1 && parts.every((part) => ES[part])) return parts.map((part) => ES[part]).join(", ");
+    if (parts.length > 1 && parts.some((part) => ES[part])) return parts.map((part) => ES[part] ?? part).join(", ");
   }
   return text;
+}
+
+const ENGLISH_MONTHS: Record<string, string> = {
+  jan: "ene",
+  feb: "feb",
+  mar: "mar",
+  apr: "abr",
+  may: "may",
+  jun: "jun",
+  jul: "jul",
+  aug: "ago",
+  sep: "sep",
+  oct: "oct",
+  nov: "nov",
+  dec: "dic",
+};
+
+function localizeSpanish(text: string): string {
+  const dated = text.replace(
+    /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2}),\s+(\d{4})\b/gi,
+    (_, month: string, day: string, year: string) => `${Number(day)} ${ENGLISH_MONTHS[month.slice(0, 3).toLowerCase()] ?? month} ${year}`,
+  );
+  return dated.replace(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+(?=–|\s*(?:km²|m²|ha|km|nmi|m|%|°))/g, (token) => {
+    const value = Number(token.replace(/,/g, ""));
+    if (!Number.isFinite(value)) return token;
+    const digits = token.includes(".") ? (token.split(".")[1]?.length ?? 0) : 0;
+    return formatGroupedNumber(value, digits, "es");
+  });
 }
 
 export function fill(language: Locale, template: string, values: Record<string, string | number>): string {

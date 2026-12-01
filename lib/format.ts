@@ -34,20 +34,28 @@ export function formatCloudCover(value: number | null | undefined, applicable: b
   return `${shown.toFixed(0)}%`;
 }
 
+const SPANISH_MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
 export function formatAcquired(iso: string | null | undefined, showTime: boolean, locale: "en" | "es" = "en"): string {
   if (!iso) return "Not provided";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "Not provided";
-  const tag = locale === "es" ? "es-MX" : "en-US";
+  if (locale === "es") {
+    const datePart = `${date.getUTCDate()} ${SPANISH_MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+    if (!showTime) return datePart;
+    const hour = String(date.getUTCHours()).padStart(2, "0");
+    const minute = String(date.getUTCMinutes()).padStart(2, "0");
+    return `${datePart}, ${hour}:${minute} UTC`;
+  }
   if (!showTime) {
-    return new Intl.DateTimeFormat(tag, {
+    return new Intl.DateTimeFormat("en-US", {
       timeZone: "UTC",
       month: "short",
       day: "numeric",
       year: "numeric",
     }).format(date);
   }
-  return new Intl.DateTimeFormat(tag, {
+  return new Intl.DateTimeFormat("en-US", {
     timeZone: "UTC",
     month: "short",
     day: "numeric",
@@ -58,13 +66,22 @@ export function formatAcquired(iso: string | null | undefined, showTime: boolean
   }).format(date);
 }
 
-export function formatAreaKm2(km2: number): string {
+/** Grouped number. Spanish uses a dot for thousands and a comma for the fraction, as in 12.086,38. */
+export function formatGroupedNumber(value: number, digits: number, locale: "en" | "es" = "en"): string {
+  const sign = value < 0 ? "-" : "";
+  const [whole, fraction] = Math.abs(value).toFixed(digits).split(".");
+  const grouped = (whole ?? "0").replace(/\B(?=(\d{3})+(?!\d))/g, locale === "es" ? "." : ",");
+  if (!fraction || digits <= 0) return `${sign}${grouped}`;
+  return `${sign}${grouped}${locale === "es" ? "," : "."}${fraction}`;
+}
+
+export function formatAreaKm2(km2: number, locale: "en" | "es" = "en"): string {
   if (!Number.isFinite(km2) || km2 < 0) return "Not provided";
   const wholeMeters = Math.round(km2 * 1_000_000);
-  if (wholeMeters < 10_000) return `${wholeMeters.toLocaleString("en-US")} m²`;
-  if (wholeMeters < 1_000_000) return `${(wholeMeters / 10_000).toFixed(2)} ha`;
+  if (wholeMeters < 10_000) return `${formatGroupedNumber(wholeMeters, 0, locale)} m²`;
+  if (wholeMeters < 1_000_000) return `${formatGroupedNumber(wholeMeters / 10_000, 2, locale)} ha`;
   const digits = km2 < 10 ? 3 : 2;
-  return `${km2.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })} km²`;
+  return `${formatGroupedNumber(km2, digits, locale)} km²`;
 }
 
 export function formatBytes(size: number | null): string | null {

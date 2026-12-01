@@ -234,6 +234,7 @@ export async function tileUpstream(
   signal?: AbortSignal,
   ext?: string | null,
   bbox?: BBox | null,
+  flat?: boolean,
 ): Promise<string> {
   if (source === "landsat" && item && isSafeItemId(item)) {
     return planetaryTileUrl(
@@ -248,7 +249,7 @@ export async function tileUpstream(
   if (source === "naip" && item && isSafeItemId(item)) {
     return planetaryTileUrl("naip", item, z, x, y, `assets=image&asset_bidx=${encodeURIComponent("image|1,2,3")}`);
   }
-  if (source === "hls" && item && isSafeItemId(item)) return hlsTileUrl(item, z, x, y);
+  if (source === "hls" && item && isSafeItemId(item)) return hlsTileUrl(item, z, x, y, flat === true);
   if (source === "copernicus-dem" && item && isSafeItemId(item)) return demTileUrl(item, z, x, y);
   if (source === "sentinel-1" && item && isSafeItemId(item)) {
     return sentinel1FalseColorUrl(item, z, x, y, await rtcStretch(item, bbox ?? null, signal));
@@ -623,9 +624,10 @@ function hlsRenderParams(): URLSearchParams {
   return params;
 }
 
-function hlsTileUrl(item: string, z: number, x: number, y: number): string {
+function hlsTileUrl(item: string, z: number, x: number, y: number, flat: boolean): string {
   const collection = planetaryCollection(PROFILES.hls!, item);
   const params = hlsRenderParams();
+  if (flat) params.set("format", "jpeg");
   params.set("collection", collection);
   params.set("item", item);
   return `https://planetarycomputer.microsoft.com/api/data/v1/item/tiles/WebMercatorQuad/${z}/${x}/${y}@1x?${params.toString()}`;

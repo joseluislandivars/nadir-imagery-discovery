@@ -1,5 +1,7 @@
 import "server-only";
 
+import { createReadStream } from "node:fs";
+import { Readable } from "node:stream";
 import { DownloadError, attachmentFilename, contentDisposition, downloadResponse, openAllowedDownload, safeRangeHeader } from "@/lib/download";
 import { CLIP_SOURCES, parseClipBBox } from "@/lib/downloads";
 import { AreaError } from "@/lib/geo";
@@ -7,23 +9,24 @@ import { hlsExtrasFromParams, isHlsReflectanceAsset } from "@/lib/hls";
 import { clipCog } from "@/lib/server/clip-cog";
 import { clipLandsatArea, clipReflectance, clipSentinel1Area } from "@/lib/server/clip-area";
 import { renderHls } from "@/lib/server/hls-scene";
-import { renderSentinel1Scene } from "@/lib/server/sentinel1-scene";
+import { readySentinel1Scene } from "@/lib/server/sentinel1-scene";
 import { allow, clientKey, jsonError } from "@/lib/server/runtime";
 import { resolveDownloadTarget } from "@/lib/server/search";
 import { isCatalogId, isSafeAssetName, isSafeItemId, safeUpstreamError } from "@/lib/urls";
 
 export async function handleAssetDownload(request: Request): Promise<Response> {
-  if (!allow(`download:${clientKey(request)}`, 40, 60_000)) {
-    return jsonError("Too many download links. Wait a moment and try again.", 429);
-  }
   const url = new URL(request.url);
   const source = url.searchParams.get("source") ?? "";
   const item = url.searchParams.get("item") ?? "";
   const asset = url.searchParams.get("asset") ?? "";
+  const clip = url.searchParams.get("clip") === "1";
+  const statusPoll = request.method === "HEAD" && source === "sentinel-1" && !clip;
+  if (!allow(statusPoll ? `s1-status:${clientKey(request)}` : `download:${clientKey(request)}`, statusPoll ? 120 : 40, 60_000)) {
+    return jsonError("Too many download links. Wait a moment and try again.", 429);
+  }
   if (!isCatalogId(source) || !isSafeItemId(item) || !isSafeAssetName(asset)) {
     return jsonError("That download is not valid.", 400);
   }
-  const clip = url.searchParams.get("clip") === "1";
   const bbox = parseClipBBox(url.searchParams.get("bbox"));
   if (clip && (!bbox || !CLIP_SOURCES.has(source))) return jsonError("That download is not valid.", 400);
   try {
@@ -44,16 +47,19 @@ export async function handleAssetDownload(request: Request): Promise<Response> {
       }
     }
     if (source === "sentinel-1" && !clip) {
-      const scene = await renderSentinel1Scene(item, request.signal);
-      return new Response(scene.stream, {
-        headers: {
-          "Content-Type": "image/tiff",
-          "Content-Disposition": contentDisposition(scene.filename),
-          "Content-Length": String(scene.totalBytes),
-          "Cache-Control": "private, max-age=300",
-          "X-Content-Type-Options": "nosniff",
-        },
-      });
+      const ready = await readySentinel1Scene(item);
+      if (!ready) {
+        return new Response(null, { status: 202, headers: { "Retry-After": "2", "Cache-Control": "no-store" } });
+      }
+      const headers = {
+        "Content-Type": "image/tiff",
+        "Content-Disposition": contentDisposition(ready.filename),
+        "Content-Length": String(ready.bytes),
+        "Cache-Control": "private, max-age=300",
+        "X-Content-Type-Options": "nosniff",
+      };
+      if (request.method === "HEAD") return new Response(null, { status: 200, headers });
+      return new Response(Readable.toWeb(createReadStream(ready.path)) as ReadableStream<Uint8Array>, { headers });
     }
     const href = await resolveDownloadTarget(source, item, asset, request.signal);
     if (clip && bbox) {
