@@ -10,6 +10,7 @@ import { areaKm2 } from "@/lib/geo";
 import { buildCommercialCards } from "@/lib/commercial";
 import { sceneAccountLink } from "@/lib/portals";
 import { CLOUD_FREE_SOURCES, NDVI_SOURCES, flightPicks, gapLabel, parseFlightDates } from "@/lib/analysis";
+import { upscaleModelFor } from "@/lib/upscale";
 import { visibleScenes, withinCloudLimit } from "@/lib/view-results";
 import type { AccessFilter, AreaGeometry, Favorite, ImageryResult, ResultSort, SourceStatus } from "@/lib/types";
 import { Slider } from "@/components/ui/slider";
@@ -184,6 +185,7 @@ export function ResultsPanel({
             gap={gapById.has(selected.id) ? gapLabel(gapById.get(selected.id) ?? 0) : null}
             ndviOn={ndviOn}
             compareArmed={compareArmed}
+            geometry={geometry}
             onToggleNdvi={onToggleNdvi}
             onCompare={onCompare}
             onSave={() => onSaveResult(selected)}
@@ -398,6 +400,7 @@ function Detail({
   gap,
   ndviOn,
   compareArmed,
+  geometry,
   onToggleNdvi,
   onCompare,
   onSave,
@@ -408,11 +411,15 @@ function Detail({
   gap: string | null;
   ndviOn: boolean;
   compareArmed: boolean;
+  geometry: AreaGeometry | null;
   onToggleNdvi: () => void;
   onCompare: () => void;
   onSave: () => void;
 }) {
   const download = result.assets.find((asset) => asset.role === "full" && (asset.downloadPath || asset.href));
+  const upscale = upscaleModelFor(result.sourceId);
+  const [upscalingId, setUpscalingId] = useState<string | null>(null);
+  const upscaling = upscalingId === result.id;
   const account = sceneAccountLink(result);
   const footprint = result.footprint ? formatAreaKm2(areaKm2(result.footprint)) : null;
   const rows: [string, string][] = [
@@ -465,6 +472,44 @@ function Detail({
         <button type="button" aria-pressed={compareArmed} onClick={onCompare} className={cn("inline-flex h-10 items-center justify-center rounded-full border border-black/10 text-sm font-medium", compareArmed && "border-blue text-blue")}>
           Compare
         </button>
+        {upscale ? (
+          <div className="grid gap-1">
+            <button
+              type="button"
+              disabled={upscaling}
+              aria-busy={upscaling}
+              onClick={() => {
+                if (upscaling) return;
+                const sceneId = result.id;
+                setUpscalingId(sceneId);
+                void fetch("/api/imagery/upscale", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ source: result.sourceId, item: result.itemId, geometry }),
+                })
+                  .then(async (response) => {
+                    if (!response.ok) return;
+                    const blob = await response.blob();
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement("a");
+                    const match = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "");
+                    link.href = url;
+                    link.download = match?.[1] || "scene-x4.tif";
+                    link.click();
+                    URL.revokeObjectURL(url);
+                  })
+                  .catch(() => undefined)
+                  .finally(() => setUpscalingId((current) => (current === sceneId ? null : current)));
+              }}
+              className="inline-flex h-10 items-center justify-center rounded-full border border-black/10 text-sm font-medium disabled:opacity-50"
+            >
+              4× upscale
+            </button>
+            <a className="text-center text-[11px] text-blue" href={upscale.creditUrl} target="_blank" rel="noreferrer">
+              {upscale.name}
+            </a>
+          </div>
+        ) : null}
         {download ? <AssetLinkButton asset={download} /> : null}
         {result.catalogLink && result.externalUrl ? (
           <a className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-medium" href={result.externalUrl} target="_blank" rel="noreferrer">

@@ -8,6 +8,7 @@ import { oamOriginalHref, oamRecordFromPayload, oamToResult, type OamRecord } fr
 import { planetaryCollection, sentinel1Resolution, stacItemToResult, type StacAsset, type StacFeature, type StacSourceProfile } from "@/lib/stac";
 import type { AreaGeometry, ImageryResult, SearchRequest, SearchResponse, SourceStatus } from "@/lib/types";
 import { planetaryTileUrl, radarPreviewUrl, radarTileUrl, sentinelCogTileUrl } from "@/lib/tiles";
+import { HLS_UPSCALE_ASSETS, LANDSAT_UPSCALE_ASSETS, SEN2_UPSCALE_ASSETS } from "@/lib/upscale";
 import { isSafeItemId, resolvePublicHref } from "@/lib/urls";
 import { cachedItem, fetchJson, rememberItem, signPlanetaryComputer, withUpstream } from "@/lib/server/runtime";
 
@@ -531,6 +532,37 @@ function landsatPreview(item: string): string {
 export async function sceneFeature(source: string, item: string, signal?: AbortSignal): Promise<StacFeature | null> {
   if (!PROFILES[source] || !isSafeItemId(item)) return null;
   return loadStacItem(source, item, signal);
+}
+
+export async function upscaleInputs(
+  source: string,
+  item: string,
+  signal?: AbortSignal,
+): Promise<{ files: { href: string; samples: number[] }[] } | null> {
+  if (!isSafeItemId(item)) return null;
+  if (source === "aerial") {
+    try {
+      return { files: [{ href: await resolveOamFile(item, signal), samples: [0, 1, 2] }] };
+    } catch {
+      return null;
+    }
+  }
+  if (source === "maxar-open") {
+    const href = await maxarVisualHref(item, signal);
+    return href ? { files: [{ href, samples: [0, 1, 2] }] } : null;
+  }
+  const names =
+    source === "sentinel-2" ? SEN2_UPSCALE_ASSETS : source === "hls" ? HLS_UPSCALE_ASSETS : source === "landsat" ? LANDSAT_UPSCALE_ASSETS : null;
+  if (!names) return null;
+  const feature = await sceneFeature(source, item, signal);
+  if (!feature?.assets) return null;
+  const files: { href: string; samples: number[] }[] = [];
+  for (const name of names) {
+    const href = await readableAsset(source, stacAsset(feature.assets, name)?.href, signal);
+    if (!href) return null;
+    files.push({ href, samples: [0] });
+  }
+  return { files };
 }
 
 export async function readableAsset(source: string, href: string | undefined, signal?: AbortSignal): Promise<string | null> {

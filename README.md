@@ -23,6 +23,7 @@ Open http://127.0.0.1:3457. No API key is required. `npm test` runs the unit tes
 - Filter **All**, **Free**, or **Paid**. Free scenes come from the catalogs that are searched. **Free** also lists Copernicus Data Space and USGS EarthExplorer as links that need your own free account. **Paid** lists PlanetScope, SkySat, Maxar, and Airbus as quote-only cards. PlanetScope and SkySat open Planet Explorer at the current view. Copernicus and EarthExplorer open at the current area, and a Sentinel or Landsat scene also links to that provider at the scene. None of those portal cards is a scene.
 - Select a scene to show it on the map. Sentinel-2, Sentinel-1, Landsat, HLS, NAIP, Copernicus DEM, and Maxar Open Data (when a visual file is published) load tiles from the original file. Sentinel-1 is drawn from VV in decibels. A quick image is only a fallback. The basemap menu can be set to None to hide the reference map. The X on the search outline hides that outline without clearing the search; the area label shows it again. Clear removes the area. The ruler measures distance, area, or a point without changing the search.
 - Download is offered only when the catalog publishes an authorized file. Landsat, NAIP, HLS, and Copernicus DEM downloads are short-lived public links from Planetary Computer. Paid imagery is not purchased inside Nadir.
+- **4× upscale** on a Sentinel-2, HLS, Landsat, OpenAerialMap, or Maxar Open Data scene writes a GeoTIFF of the area. Sentinel-2 uses SEN2SR. HLS and Landsat use Satlas Super-Resolution. OpenAerialMap and Maxar use Real-ESRGAN x4plus. Sentinel-1 and Copernicus DEM are not upscaled.
 - Favorites are stored in this browser only (`localStorage`, up to 100). Share copies a link to the view, the area, the filters, and the selected result when there is one. A shared link searches the public catalogs again. It does not sign the recipient into a provider.
 
 ## Catalogs that are searched
@@ -68,7 +69,8 @@ To add a catalog later, add a server-side source next to the profiles in `lib/se
 ## Limits
 
 - Searches are limited to 40,000 km² and 2,000 polygon vertices.
-- In-memory rate limits use the hosting platform's client address: 40 geocodes, 20 searches, 60 item lookups, 180 previews, 700 tiles, and 40 download links per minute. When that address is absent, visitors share one limit. They reset when the server process restarts.
+- In-memory rate limits use the hosting platform's client address: 40 geocodes, 20 searches, 60 item lookups, 180 previews, 700 tiles, 40 download links, and 4 upscales per minute. When that address is absent, visitors share one limit. They reset when the server process restarts.
+- A 4× upscale reads at most 192 source pixels on a side so it can finish on CPU. The GeoTIFF keeps the scene projection, with the pixel size divided by 4.
 - Place search uses the public [Photon](https://photon.komoot.io) geocoder.
 - Previews and tiles are proxied from an allowlist of provider hosts. The browser never chooses the upstream URL.
 - Favorites never leave the browser. A polygon that would make a share link longer than about 6,000 characters is replaced by its bounding box, and the share dialog says so.

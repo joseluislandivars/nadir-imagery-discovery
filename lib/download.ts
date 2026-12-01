@@ -26,6 +26,7 @@ const DOWNLOAD_HOSTS = new Set([
   "oin-hotosm-temp.s3.us-east-1.amazonaws.com",
   "hotosm-oam.s3.amazonaws.com",
   "hotosm-oam.s3.us-east-1.amazonaws.com",
+  "maxar-opendata.s3.amazonaws.com",
 ]);
 
 const USER_AGENT = "Nadir/1.0 (satellite imagery discovery)";
