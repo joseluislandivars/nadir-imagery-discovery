@@ -35,13 +35,15 @@ export function formatCloudCover(value: number | null | undefined, applicable: b
 }
 
 const SPANISH_MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const PORTUGUESE_MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
-export function formatAcquired(iso: string | null | undefined, showTime: boolean, locale: "en" | "es" = "en"): string {
+export function formatAcquired(iso: string | null | undefined, showTime: boolean, locale: "en" | "es" | "pt" = "en"): string {
   if (!iso) return "Not provided";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "Not provided";
-  if (locale === "es") {
-    const datePart = `${date.getUTCDate()} ${SPANISH_MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+  if (locale === "es" || locale === "pt") {
+    const months = locale === "pt" ? PORTUGUESE_MONTHS : SPANISH_MONTHS;
+    const datePart = `${date.getUTCDate()} ${months[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
     if (!showTime) return datePart;
     const hour = String(date.getUTCHours()).padStart(2, "0");
     const minute = String(date.getUTCMinutes()).padStart(2, "0");
@@ -67,15 +69,15 @@ export function formatAcquired(iso: string | null | undefined, showTime: boolean
 }
 
 /** Grouped number. Spanish uses a dot for thousands and a comma for the fraction, as in 12.086,38. */
-export function formatGroupedNumber(value: number, digits: number, locale: "en" | "es" = "en"): string {
+export function formatGroupedNumber(value: number, digits: number, locale: "en" | "es" | "pt" = "en"): string {
   const sign = value < 0 ? "-" : "";
   const [whole, fraction] = Math.abs(value).toFixed(digits).split(".");
-  const grouped = (whole ?? "0").replace(/\B(?=(\d{3})+(?!\d))/g, locale === "es" ? "." : ",");
+  const grouped = (whole ?? "0").replace(/\B(?=(\d{3})+(?!\d))/g, locale === "en" ? "," : ".");
   if (!fraction || digits <= 0) return `${sign}${grouped}`;
-  return `${sign}${grouped}${locale === "es" ? "," : "."}${fraction}`;
+  return `${sign}${grouped}${locale === "en" ? "." : ","}${fraction}`;
 }
 
-export function formatAreaKm2(km2: number, locale: "en" | "es" = "en"): string {
+export function formatAreaKm2(km2: number, locale: "en" | "es" | "pt" = "en"): string {
   if (!Number.isFinite(km2) || km2 < 0) return "Not provided";
   const wholeMeters = Math.round(km2 * 1_000_000);
   if (wholeMeters < 10_000) return `${formatGroupedNumber(wholeMeters, 0, locale)} m²`;

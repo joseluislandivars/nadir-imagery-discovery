@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { formatAcquired, formatAreaKm2 } from "@/lib/format";
 import { LIMITATIONS } from "@/lib/catalog";
-import { translate } from "@/lib/i18n";
-import { writeShare } from "@/lib/share";
+import { ES, PT, translate } from "@/lib/i18n";
+import { readShare, writeShare } from "@/lib/share";
 
 describe("language", () => {
   it("translates catalog copy and keeps product names", () => {
@@ -32,6 +32,11 @@ describe("language", () => {
     expect(translate("es", "Grid")).toBe("Cuadrícula");
     expect(translate("es", "Copernicus Sentinel Data Legal Notice")).toBe("Aviso legal de datos Copernicus Sentinel");
     expect(translate("es", "Download")).toBe("Descargar escena completa");
+    expect(translate("es", "Preparing file…")).toBe("Preparando archivo…");
+    expect(translate("en", "Preparing file…")).toBe("Preparing file…");
+    expect(translate("es", "Global land. Each scene is one Sentinel-2 tile, from Landsat or Sentinel-2.")).toBe(
+      "Cada escena es una tesela de 30 m armonizada de Landsat y Sentinel-2.",
+    );
     expect(translate("en", "Download")).toBe("Download");
     expect(translate("es", "UTM zone 14N")).toBe("UTM zona 14N");
     expect(translate("es", "NAD83 / UTM zone 14N")).toBe("NAD83 / UTM zona 14N");
@@ -40,5 +45,40 @@ describe("language", () => {
     expect(translate("es", "Event list generated Nov 30, 2026. These are disaster activations, not single scenes.")).toContain("30 nov 2026");
     const { path } = writeShare({ lat: 30.63, lng: -96.34, zoom: 11, geometry: null });
     expect(path).not.toMatch(/lang|locale/);
+  });
+
+  it("has every key in English, Spanish, and Portuguese", () => {
+    const spanish = Object.keys(ES).sort();
+    const portuguese = Object.keys(PT).sort();
+    expect(portuguese).toEqual(spanish);
+    for (const key of spanish) {
+      expect(translate("en", key)).toBe(key);
+      expect(ES[key]?.length).toBeGreaterThan(0);
+      expect(PT[key]?.length).toBeGreaterThan(0);
+    }
+    expect(translate("es", "Show 12 more")).toBe("Mostrar 12 más");
+    expect(translate("pt", "Show 12 more")).toBe("Mostrar mais 12");
+    expect(translate("pt", "Preparing file…")).toBe("Preparando arquivo…");
+    expect(translate("pt", "Download NDVI")).toBe("Baixar NDVI");
+    expect(translate("pt", "Download selected ({n})")).toBe("Baixar selecionadas ({n})");
+    expect(translate("es", "Newest")).toBe("Más reciente");
+    expect(translate("es", "Oldest")).toBe("Más antigua");
+    expect(translate("es", "Finest resolution")).toBe("Mayor resolución");
+    expect(translate("es", "Least cloudy")).toBe("Menos nubes");
+    expect(translate("pt", "Newest")).toBe("Mais recente");
+    expect(translate("pt", "Oldest")).toBe("Mais antiga");
+    expect(translate("pt", "Finest resolution")).toBe("Maior resolução");
+    expect(translate("pt", "Least cloudy")).toBe("Menos nuvens");
+    expect(translate("pt", "Developed by Jose Luis Landivar Scott")).toBe("Desenvolvido por Jose Luis Landivar Scott");
+    expect(translate("pt", "How to cite: Landivar Scott, Jose Luis. Nadir. 2026.")).toBe("Como citar: Landivar Scott, Jose Luis. Nadir. 2026.");
+    expect(translate("es", "Nadir is a personal project and is not affiliated with or endorsed by Texas A&M AgriLife Research.")).toBe(
+      "Nadir es un proyecto personal y no está afiliado ni respaldado por Texas A&M AgriLife Research.",
+    );
+    expect(formatAcquired("2026-11-30T00:00:00Z", false, "pt")).toBe("30 nov 2026");
+    expect(formatAcquired("2026-02-15T00:00:00Z", false, "pt")).toContain("fev");
+    expect(formatAreaKm2(12086.38, "pt")).toBe("12.086,38 km²");
+    const oldest = writeShare({ lat: 30.63, lng: -96.34, zoom: 11, geometry: null, sort: "oldest" });
+    expect(readShare(oldest.path)?.sort).toBe("oldest");
+    expect(writeShare({ lat: 30.63, lng: -96.34, zoom: 11, geometry: null, sort: "newest" }).path).not.toContain("sort=");
   });
 });

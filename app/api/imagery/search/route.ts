@@ -14,6 +14,9 @@ const schema = z.object({
   sources: z.array(z.string().regex(/^[a-z0-9-]{1,40}$/)).max(12).optional(),
   match: z.enum(["point", "polygon"]).optional(),
   point: z.tuple([z.number().gte(-180).lte(180), z.number().gte(-90).lte(90)]).optional(),
+  sort: z.enum(["newest", "oldest", "sharpest", "clearest"]).optional(),
+  token: z.string().min(1).max(2000).regex(/^[\w.~+/=:-]+$/).optional(),
+  page: z.number().int().min(1).max(500).optional(),
 });
 
 export async function POST(request: Request) {
@@ -62,6 +65,9 @@ function cacheKey(body: {
   sources?: string[];
   match?: "point" | "polygon";
   point?: [number, number];
+  sort?: "newest" | "oldest" | "sharpest" | "clearest";
+  token?: string;
+  page?: number;
 }): string {
   const bbox = geometryBBox(body.geometry as never).map((value) => Math.round(value * 1_000) / 1_000);
   return JSON.stringify({
@@ -73,6 +79,9 @@ function cacheKey(body: {
     sources: [...(body.sources ?? [])].sort(),
     match: body.match ?? "area",
     point: body.point ?? null,
+    sort: body.sort ?? "newest",
+    token: body.token ?? null,
+    page: body.page ?? 1,
   });
 }
 

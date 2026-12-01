@@ -157,7 +157,7 @@ export const CATALOGS: Catalog[] = [
     portalLabel: null,
     color: "#A2845E",
     licenseSummary: "Free under the Copernicus license. Attribution is requested.",
-    licenseUrl: "https://dataspace.copernicus.eu/",
+    licenseUrl: "https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf",
     limitations: "The date is the product date. The search dates do not hide this layer.",
     modality: "Elevation",
     preview: "Elevation tiles for the one-degree tile.",

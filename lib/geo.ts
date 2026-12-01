@@ -274,6 +274,19 @@ function perpendicularDistance(point: Position, start: Position, end: Position):
   return Math.abs(dy * point[0] - dx * point[1] + end[0] * start[1] - end[1] * start[0]) / length;
 }
 
+/** Stable key for an area so cloud readings are cached per scene and area, not per scene alone. */
+export function aoiCacheKey(geometry: AreaGeometry): string {
+  const box = geometryBBox(geometry).map((value) => value.toFixed(4)).join(",");
+  const rings = geometry.type === "Polygon" ? geometry.coordinates : geometry.coordinates.flat();
+  let hash = 2166136261;
+  const text = JSON.stringify(rings);
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${box}:${(hash >>> 0).toString(36)}`;
+}
+
 /** Small box sent to catalogs for a coordinate search. Results are then kept only when the footprint contains the point. */
 export function pointSearchGeometry(lng: number, lat: number): GeoPolygon {
   return boxAround(lng, lat, 0.2);

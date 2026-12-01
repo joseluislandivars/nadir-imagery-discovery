@@ -451,6 +451,8 @@ describe("catalog normalization", () => {
     const coarse = scene("c", { resolutionMeters: 30, cloudCover: 2, acquiredAt: "2025-01-01T00:00:00Z" });
     expect(visibleScenes([unknown, coarse, sharp], "all", null, "sharpest").map((item) => item.id)).toEqual(["a", "c", "b"]);
     expect(visibleScenes([unknown, coarse, sharp], "all", null, "clearest").map((item) => item.id)).toEqual(["c", "a", "b"]);
+    expect(visibleScenes([unknown, coarse, sharp], "all", null, "oldest").map((item) => item.id)).toEqual(["a", "c", "b"]);
+    expect(visibleScenes([unknown, coarse, sharp], "all", null, "newest").map((item) => item.id)).toEqual(["b", "c", "a"]);
     expect(visibleScenes([sharp], "paid", null, "newest")).toEqual([]);
   });
 

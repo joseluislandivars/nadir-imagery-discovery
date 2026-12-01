@@ -7,8 +7,10 @@ import { DATE_PRESETS, activeDatePreset, presetRange } from "@/lib/dates";
 import { cn } from "@/lib/cn";
 import { formatAreaKm2 } from "@/lib/format";
 import { areaKm2, geometryBBox } from "@/lib/geo";
-import { CLIP_SOURCES, areaDownloadHref } from "@/lib/downloads";
-import { needsPreparedDownload, savePreparedDownload } from "@/lib/prepare-download";
+import { downloadScenes } from "@/lib/bulk-download";
+import { CLIP_SOURCES, analysisDownloadHref, areaDownloadHref, ndviDownloadHref } from "@/lib/downloads";
+import { supportsNdvi } from "@/lib/ndvi";
+import { PreparedDownload } from "@/components/prepared-download";
 import { fullFileHref } from "@/lib/tiles";
 import { HlsBands } from "@/components/hls-bands";
 import { ReflectanceLinks } from "@/components/reflectance-links";
@@ -19,7 +21,7 @@ import { UPSCALE_SOURCE_IDS, upscaleModelFor } from "@/lib/upscale";
 import { visibleScenes, withinCloudLimit } from "@/lib/view-results";
 import type { AccessFilter, AreaGeometry, Favorite, ImageryResult, ResultSort, SourceStatus } from "@/lib/types";
 import { useFill, useLocale, useT } from "@/components/locale";
-import { shownAcquired, shownSceneLine, translate } from "@/lib/i18n";
+import { shownAcquired, shownCloudLabel, shownSceneLine, translate, type Locale } from "@/lib/i18n";
 import { Slider } from "@/components/ui/slider";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
@@ -45,8 +47,11 @@ export function ResultsPanel({
   geometry,
   onClose,
   onSelect,
+  onInspect,
   onAccess,
   onSort,
+  loadingMore,
+  onShowMore,
   onSourceFocus,
   onDates,
   onCloud,
@@ -85,8 +90,11 @@ export function ResultsPanel({
   geometry: AreaGeometry | null;
   onClose: () => void;
   onSelect: (id: string | null) => void;
+  onInspect: (id: string) => void;
   onAccess: (value: AccessFilter) => void;
   onSort: (value: ResultSort) => void;
+  loadingMore: string | null;
+  onShowMore: (sourceId: string) => void;
   onSourceFocus: (id: string | null) => void;
   onDates: (dates: { from: string; to: string }) => void;
   onCloud: (value: number, committed: boolean) => void;
@@ -112,10 +120,15 @@ export function ResultsPanel({
     results.find((result) => result.id === selectedId) ??
     handoffs.find((result) => result.id === selectedId) ??
     null;
-  const shown = selectedCandidate && withinCloudLimit(selectedCandidate, cloud, clearById[selectedCandidate.id]) ? selectedCandidate : null;
+  const reading = (id: string): number | null | undefined => (geometry ? (id in clearById ? clearById[id] : undefined) : null);
+  const readings: Record<string, number | null | undefined> = {};
+  for (const result of results) readings[result.id] = reading(result.id);
+  const shown = selectedCandidate && withinCloudLimit(selectedCandidate, cloud, selectedCandidate ? readings[selectedCandidate.id] : null) ? selectedCandidate : null;
   const selected = detailOpen ? shown : null;
-  const scenes = visibleScenes(results, access, sourceFocus, sort, cloud, clearById);
+  const scenes = visibleScenes(results, access, sourceFocus, sort, cloud, readings);
   const cloudOff = CLOUD_FREE_SOURCES.has(sourceFocus ?? "");
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [downloading, setDownloading] = useState(false);
   const [draftDates, setDraftDates] = useState(dates);
   const dateTimer = useRef<number | null>(null);
   useEffect(() => {
@@ -169,6 +182,7 @@ export function ResultsPanel({
             saved={favorites.some((favorite) => favorite.result?.id === selected.id)}
             clear={clearById[selected.id]}
             areaHref={areaHrefFor(selected, geometry)}
+            geometry={geometry}
             upscaling={upscalingId === selected.id}
             upscaleNote={upscaleNote?.id === selected.id ? upscaleNote.text : null}
             onUpscale={() => onUpscale(selected)}
@@ -223,9 +237,10 @@ export function ResultsPanel({
               <label className="min-w-0 flex-1 text-xs text-muted">
                 {t("Sort")}
                 <select value={sort} onChange={(event) => onSort(event.target.value as ResultSort)} className="mt-1 h-11 w-full rounded-full border border-black/10 bg-white px-3 text-sm text-ink">
-                  <option value="newest">{t("Date, newest")}</option>
-                  <option value="sharpest">{t("Resolution, finest")}</option>
-                  <option value="clearest">{t("Cloud cover, clearest")}</option>
+                  <option value="newest">{t("Newest")}</option>
+                  <option value="oldest">{t("Oldest")}</option>
+                  <option value="sharpest">{t("Finest resolution")}</option>
+                  <option value="clearest">{t("Least cloudy")}</option>
                 </select>
               </label>
               <button type="button" className="inline-flex h-11 shrink-0 items-center text-xs font-medium text-blue" onClick={onSaveArea} disabled={!center}>
@@ -288,7 +303,21 @@ export function ResultsPanel({
                 </p>
               ))}
               {sources.filter((source) => source.message && source.status === "ok").map((source) => (
-                <p key={source.id} className="mt-1 text-[11px] text-muted">{CATALOG_BY_ID[source.id]?.label}: {t(source.message ?? "")}</p>
+                <div key={source.id} className="mt-1">
+                  <p className="text-[11px] text-muted">{CATALOG_BY_ID[source.id]?.label}: {t(source.message ?? "")}</p>
+                  {source.more ? (
+                    <button
+                      type="button"
+                      className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-medium text-blue disabled:opacity-60"
+                      disabled={loadingMore === source.id}
+                      aria-busy={loadingMore === source.id}
+                      onClick={() => onShowMore(source.id)}
+                    >
+                      {loadingMore === source.id ? <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-black/15 border-t-black/70" aria-hidden="true" /> : null}
+                      {t("Show 12 more")}
+                    </button>
+                  ) : null}
+                </div>
               ))}
             </div>
             <div className="mt-3">
@@ -299,18 +328,54 @@ export function ResultsPanel({
                   {t("No scenes. Widen the dates or the area.")}
                 </p>
               ) : null}
+              {scenes.some((result) => checked.has(result.id)) ? (
+                <button
+                  type="button"
+                  disabled={downloading}
+                  aria-busy={downloading}
+                  className="mb-2 inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-blue px-3 text-sm font-medium text-white disabled:opacity-60"
+                  onClick={() => {
+                    const hrefs = scenes.flatMap((result) => {
+                      if (!checked.has(result.id)) return [];
+                      const href = analysisDownloadHref(result.sourceId, result.assets, geometry);
+                      const index = supportsNdvi(result.sourceId) ? ndviDownloadHref(result.sourceId, result.itemId, geometry) : null;
+                      return [href, index].filter((item): item is string => Boolean(item));
+                    });
+                    setDownloading(true);
+                    void downloadScenes(hrefs).finally(() => setDownloading(false));
+                  }}
+                >
+                  {downloading ? <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" aria-hidden="true" /> : null}
+                  {fill("Download selected ({n})", { n: scenes.filter((result) => checked.has(result.id)).length })}
+                </button>
+              ) : null}
               <ul className="grid gap-1">
                 {scenes.map((result) => (
                   <li key={result.id}>
-                    <SceneRow result={result} current={result.id === selectedId} onSelect={() => onSelect(result.id)} />
+                    <SceneRow
+                      result={result}
+                      current={result.id === selectedId}
+                      checked={checked.has(result.id)}
+                      cloud={readings[result.id]}
+                      onSelect={() => onSelect(result.id)}
+                      onInspect={() => onInspect(result.id)}
+                      onToggle={() =>
+                        setChecked((current) => {
+                          const next = new Set(current);
+                          if (next.has(result.id)) next.delete(result.id);
+                          else next.add(result.id);
+                          return next;
+                        })
+                      }
+                    />
                   </li>
                 ))}
               </ul>
               {accountCards.length > 0 ? (
-                <HandoffGroup title={t("Portals")} cards={accountCards} shownId={selectedId} onSelect={onSelect} />
+                <HandoffGroup title={t("Portals")} cards={accountCards} shownId={selectedId} onSelect={onSelect} onInspect={onInspect} />
               ) : null}
               {quoteCards.length > 0 ? (
-                <HandoffGroup title={t("Quotes")} cards={quoteCards} shownId={selectedId} onSelect={onSelect} />
+                <HandoffGroup title={t("Quotes")} cards={quoteCards} shownId={selectedId} onSelect={onSelect} onInspect={onInspect} />
               ) : null}
               <button type="button" className="mt-3 text-xs font-medium text-blue" onClick={onOpenSources}>
                 {t("About")}
@@ -323,7 +388,7 @@ export function ResultsPanel({
   );
 }
 
-function shownFavorite(favorite: Favorite, language: "en" | "es"): string {
+function shownFavorite(favorite: Favorite, language: Locale): string {
   if (favorite.kind === "imagery" && favorite.result) {
     const result = favorite.result;
     return `${result.sourceName} · ${shownAcquired(result.acquiredAt, result.acquiredLabel, language)}`;
@@ -385,24 +450,61 @@ function SourceHint({ text }: { text: string }) {
   );
 }
 
-function SceneRow({ result, onSelect, current = false }: { result: ImageryResult; onSelect: () => void; current?: boolean }) {
-  const className = cn("flex w-full gap-3 rounded-2xl px-1 py-2 text-left hover:bg-black/5", current && "bg-black/[0.06] ring-1 ring-inset ring-black/15");
+function SceneRow({
+  result,
+  onSelect,
+  onInspect,
+  onToggle,
+  current = false,
+  checked = false,
+  cloud,
+  selectable = true,
+}: {
+  result: ImageryResult;
+  onSelect: () => void;
+  onInspect: () => void;
+  onToggle?: () => void;
+  current?: boolean;
+  checked?: boolean;
+  cloud?: number | null;
+  selectable?: boolean;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const className = cn("flex w-full items-center gap-1 rounded-2xl px-1 py-2 text-left hover:bg-black/5", current && "bg-black/[0.06] ring-1 ring-inset ring-black/15");
   const quoteHref = result.priceKind === "quote" ? result.externalUrl : null;
-  if (quoteHref) {
-    return (
-      <a href={quoteHref} target="_blank" rel="noreferrer" aria-current={current ? "true" : undefined} onClick={onSelect} className={className}>
-        <SceneRowBody result={result} />
-      </a>
-    );
-  }
+  const body = <SceneRowBody result={result} cloud={cloud} />;
   return (
-    <button type="button" aria-current={current ? "true" : undefined} onClick={onSelect} className={className}>
-      <SceneRowBody result={result} />
-    </button>
+    <div className={className}>
+      {selectable ? (
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={checked}
+          aria-label={shownSceneLine(result, locale, cloud)}
+          className="grid h-11 w-11 shrink-0 place-items-center"
+          onClick={onToggle}
+        >
+          <span className={cn("grid h-4 w-4 place-items-center rounded border text-[10px] leading-none", checked ? "border-blue bg-blue text-white" : "border-black/20")}>{checked ? "✓" : ""}</span>
+        </button>
+      ) : null}
+      {quoteHref ? (
+        <a href={quoteHref} target="_blank" rel="noreferrer" aria-current={current ? "true" : undefined} onClick={onSelect} className="flex min-w-0 flex-1 gap-3">
+          {body}
+        </a>
+      ) : (
+        <button type="button" aria-current={current ? "true" : undefined} onClick={onSelect} className="flex min-w-0 flex-1 gap-3 text-left">
+          {body}
+        </button>
+      )}
+      <button type="button" aria-label={t("Scene details")} className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted hover:bg-black/5" onClick={onInspect}>
+        <Info className="h-4 w-4" aria-hidden />
+      </button>
+    </div>
   );
 }
 
-function SceneRowBody({ result }: { result: ImageryResult }) {
+function SceneRowBody({ result, cloud }: { result: ImageryResult; cloud?: number | null }) {
   const t = useT();
   const locale = useLocale();
   return (
@@ -423,7 +525,7 @@ function SceneRowBody({ result }: { result: ImageryResult }) {
           <span className="ml-auto shrink-0 text-xs text-muted">{t(result.priceLabel)}</span>
         </span>
         <span className="mt-0.5 block truncate text-[13px] text-muted">
-          {shownSceneLine(result, locale)}
+          {shownSceneLine(result, locale, cloud)}
         </span>
       </span>
     </>
@@ -441,6 +543,7 @@ function Detail({
   saved,
   clear,
   areaHref,
+  geometry,
   upscaling,
   upscaleNote,
   onUpscale,
@@ -450,6 +553,7 @@ function Detail({
   saved: boolean;
   clear: number | null | undefined;
   areaHref: string | null;
+  geometry: AreaGeometry | null;
   upscaling: boolean;
   upscaleNote: string | null;
   onUpscale: () => void;
@@ -458,13 +562,14 @@ function Detail({
   const t = useT();
   const locale = useLocale();
   const download = result.assets.find((asset) => asset.role === "full" && (asset.downloadPath || asset.href));
+  const fullHref = download?.downloadPath ?? download?.href ?? null;
   const upscale = UPSCALE_SOURCE_IDS.has(result.sourceId) ? upscaleModelFor(result.sourceId) : null;
   const account = sceneAccountLink(result);
   const footprint = result.footprint ? formatAreaKm2(areaKm2(result.footprint), locale) : null;
   const rows: [string, string][] = [
     ["Date", shownAcquired(result.acquiredAt, result.acquiredLabel, locale)],
     ["Resolution", t(result.resolutionLabel)],
-    ["Cloud", t(result.cloudLabel)],
+    ["Cloud", t(shownCloudLabel(result, clear))],
     ...(clear != null ? [["AOI clear %", `${Math.round(clear)}%`] as [string, string]] : []),
     ["License", t(result.licenseName ?? "Not provided")],
     ["Area", footprint ?? t("Not provided")],
@@ -539,10 +644,15 @@ function Detail({
         ) : null}
         {result.sourceId === "hls" ? (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <HlsBands itemId={result.itemId} areaHref={areaHref} fullHref={download?.downloadPath ?? null} />
+            <HlsBands itemId={result.itemId} areaHref={areaHref} fullHref={areaHref ? null : fullHref} />
           </div>
-        ) : download ? (
-          <AssetLinkButton asset={download} />
+        ) : result.sourceId === "sentinel-2" && areaHref ? null : (
+          <AssetLinkButton href={areaHref ?? fullHref} />
+        )}
+        {supportsNdvi(result.sourceId) ? (
+          <a className="inline-flex h-11 items-center justify-center rounded-full border border-black/10 text-sm font-medium" href={ndviDownloadHref(result.sourceId, result.itemId, geometry) ?? undefined}>
+            {t("Download NDVI")}
+          </a>
         ) : null}
         {result.catalogLink && result.externalUrl ? (
           <a className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-medium" href={result.externalUrl} target="_blank" rel="noreferrer">
@@ -558,23 +668,13 @@ function Detail({
   );
 }
 
-function AssetLinkButton({ asset }: { asset: ImageryResult["assets"][number] }) {
+function AssetLinkButton({ href }: { href: string | null }) {
   const t = useT();
-  const href = asset.downloadPath ?? asset.href;
   if (!href) return null;
   return (
-    <a
-      href={href}
-      download
-      className="flex h-11 items-center justify-center rounded-full bg-blue px-3 text-sm font-medium text-white"
-      onClick={(event) => {
-        if (!needsPreparedDownload(href)) return;
-        event.preventDefault();
-        void savePreparedDownload(href);
-      }}
-    >
+    <PreparedDownload href={href} className="flex h-11 items-center justify-center gap-2 rounded-full bg-blue px-3 text-sm font-medium text-white">
       {t("Download")}
-    </a>
+    </PreparedDownload>
   );
 }
 
@@ -612,11 +712,13 @@ function HandoffGroup({
   cards,
   shownId,
   onSelect,
+  onInspect,
 }: {
   title: string;
   cards: ImageryResult[];
   shownId: string | null;
   onSelect: (id: string) => void;
+  onInspect: (id: string) => void;
 }) {
   return (
     <div className="mt-4">
@@ -624,7 +726,13 @@ function HandoffGroup({
       <ul className="mt-2 grid gap-1">
         {cards.map((result) => (
           <li key={result.id}>
-            <SceneRow result={result} current={result.id === shownId} onSelect={() => onSelect(result.id)} />
+            <SceneRow
+              result={result}
+              selectable={false}
+              current={result.id === shownId}
+              onSelect={() => onSelect(result.id)}
+              onInspect={() => onInspect(result.id)}
+            />
           </li>
         ))}
       </ul>

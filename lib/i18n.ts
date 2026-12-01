@@ -1,7 +1,10 @@
-import { formatAcquired, formatGroupedNumber } from "@/lib/format";
+import { AOI_CLEAR_SOURCES, sceneCloudPercent } from "@/lib/analysis";
+import { formatAcquired, formatCloudCover, formatGroupedNumber } from "@/lib/format";
+import { PT, PT_PATTERNS } from "@/lib/i18n-pt";
 import type { ImageryResult } from "@/lib/types";
 
-export type Locale = "en" | "es";
+export type Locale = "en" | "es" | "pt";
+export { PT };
 
 const STORAGE_KEY = "nadir-locale";
 
@@ -11,7 +14,8 @@ const listeners = new Set<() => void>();
 export function getLocale(): Locale {
   if (locale) return locale;
   if (typeof window === "undefined") return "en";
-  locale = window.localStorage.getItem(STORAGE_KEY) === "es" ? "es" : "en";
+  const stored = window.localStorage.getItem(STORAGE_KEY);
+  locale = stored === "es" || stored === "pt" ? stored : "en";
   return locale;
 }
 
@@ -27,7 +31,7 @@ export function subscribeLocale(listener: () => void): () => void {
 }
 
 /** English source text to Latin American Spanish. Product names stay as written. */
-const ES: Record<string, string> = {
+export const ES: Record<string, string> = {
   Language: "Idioma",
   "Zoom in": "Acercar",
   "Zoom out": "Alejar",
@@ -81,6 +85,9 @@ const ES: Record<string, string> = {
   "Download area": "Descargar área",
   "Download full scene": "Descargar escena completa",
   Download: "Descargar escena completa",
+  "Preparing file…": "Preparando archivo…",
+  "Download selected ({n})": "Descargar seleccionadas ({n})",
+  "Scene details": "Detalles de la escena",
   "Share this view": "Compartir esta vista",
   Copied: "Copiado",
   "Copy link": "Copiar enlace",
@@ -103,9 +110,13 @@ const ES: Record<string, string> = {
   To: "Hasta",
   "Maximum cloud cover": "Cobertura de nubes máxima",
   Sort: "Ordenar",
-  "Date, newest": "Fecha, más reciente",
-  "Resolution, finest": "Resolución, más fina",
-  "Cloud cover, clearest": "Nubosidad, menor primero",
+  Newest: "Más reciente",
+  Oldest: "Más antigua",
+  "Finest resolution": "Mayor resolución",
+  "Least cloudy": "Menos nubes",
+  "Show 12 more": "Mostrar 12 más",
+  NDVI: "NDVI",
+  "Download NDVI": "Descargar NDVI",
   "Area saved": "Área guardada",
   "Save area": "Guardar área",
   Sources: "Fuentes",
@@ -146,8 +157,9 @@ const ES: Record<string, string> = {
   "License. ": "Licencia. ",
   "Limit. ": "Limitación. ",
   "What this does not cover": "Qué no cubre",
-  "Developed by Jose Luis Landivar Scott, Texas A&M AgriLife Research": "Desarrollado por Jose Luis Landivar Scott, Texas A&M AgriLife Research",
-  "How to cite: Landivar Scott, Jose Luis. Nadir. Texas A&M AgriLife Research, 2026.": "Cómo citar: Landivar Scott, Jose Luis. Nadir. Texas A&M AgriLife Research, 2026.",
+  "Developed by Jose Luis Landivar Scott": "Desarrollado por Jose Luis Landivar Scott",
+  "Nadir is a personal project and is not affiliated with or endorsed by Texas A&M AgriLife Research.": "Nadir es un proyecto personal y no está afiliado ni respaldado por Texas A&M AgriLife Research.",
+  "How to cite: Landivar Scott, Jose Luis. Nadir. 2026.": "Cómo citar: Landivar Scott, Jose Luis. Nadir. 2026.",
   "Released under the MIT License.": "Publicado bajo la licencia MIT.",
   "Searched · free": "Buscado · gratis",
   "Link only · free account": "Solo enlace · cuenta gratis",
@@ -400,7 +412,7 @@ const ES: Record<string, string> = {
   "10 m gamma0 GeoTIFFs from Planetary Computer. A polarization file is large.": "GeoTIFF de gamma0 a 10 m desde Planetary Computer. Un archivo de polarización es grande.",
   "Terrain-corrected gamma0. This is radar backscatter, not a color photograph.": "Gamma0 corregido por el terreno. Es retrodispersión de radar, no una fotografía a color.",
   "Harmonized Landsat and Sentinel-2 surface reflectance.": "Reflectancia de superficie armonizada de Landsat y Sentinel-2.",
-  "Global land. Each scene is one Sentinel-2 tile, from Landsat or Sentinel-2.": "Cada escena es una tesela de 30 m armonizada de Landsat y Sentinel-2",
+  "Global land. Each scene is one Sentinel-2 tile, from Landsat or Sentinel-2.": "Cada escena es una tesela de 30 m armonizada de Landsat y Sentinel-2.",
   "30 m.": "30 m.",
   "HLSL30 and HLSS30 version 2.0 are searched together. There is no single true-color file.": "Se buscan juntos HLSL30 y HLSS30 versión 2.0. No hay un solo archivo en color verdadero.",
   "The red band through a short-lived Planetary Computer link. No account.": "La banda roja, con un enlace de corta duración de Planetary Computer. Sin cuenta.",
@@ -519,48 +531,48 @@ const PATTERNS: { pattern: RegExp; replace: string }[] = [
 
 export function translate(language: Locale, text: string): string {
   if (language === "en" || !text) return text;
-  return localizeSpanish(translated(text));
+  return localize(translated(text, language), language);
 }
 
-function translated(text: string): string {
-  const exact = ES[text];
+function dictionary(language: "es" | "pt"): Record<string, string> {
+  return language === "pt" ? PT : ES;
+}
+
+function patterns(language: "es" | "pt"): { pattern: RegExp; replace: string }[] {
+  return language === "pt" ? PT_PATTERNS : PATTERNS;
+}
+
+function translated(text: string, language: "es" | "pt"): string {
+  const table = dictionary(language);
+  const exact = table[text];
   if (exact) return exact;
-  for (const { pattern, replace } of PATTERNS) {
+  for (const { pattern, replace } of patterns(language)) {
     if (pattern.test(text)) return text.replace(pattern, replace);
   }
-  if (text.includes("\nsegment ")) return text.replaceAll("\nsegment ", `\n${ES.segment} `);
+  if (text.includes("\nsegment ")) return text.replaceAll("\nsegment ", `\n${table.segment} `);
   if (text.includes(", ")) {
     const parts = text.split(", ");
-    if (parts.length > 1 && parts.some((part) => ES[part])) return parts.map((part) => ES[part] ?? part).join(", ");
+    if (parts.length > 1 && parts.some((part) => table[part])) return parts.map((part) => table[part] ?? part).join(", ");
   }
   return text;
 }
 
-const ENGLISH_MONTHS: Record<string, string> = {
-  jan: "ene",
-  feb: "feb",
-  mar: "mar",
-  apr: "abr",
-  may: "may",
-  jun: "jun",
-  jul: "jul",
-  aug: "ago",
-  sep: "sep",
-  oct: "oct",
-  nov: "nov",
-  dec: "dic",
+const MONTHS: Record<"es" | "pt", Record<string, string>> = {
+  es: { jan: "ene", feb: "feb", mar: "mar", apr: "abr", may: "may", jun: "jun", jul: "jul", aug: "ago", sep: "sep", oct: "oct", nov: "nov", dec: "dic" },
+  pt: { jan: "jan", feb: "fev", mar: "mar", apr: "abr", may: "mai", jun: "jun", jul: "jul", aug: "ago", sep: "set", oct: "out", nov: "nov", dec: "dez" },
 };
 
-function localizeSpanish(text: string): string {
+function localize(text: string, language: "es" | "pt"): string {
+  const months = MONTHS[language];
   const dated = text.replace(
     /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2}),\s+(\d{4})\b/gi,
-    (_, month: string, day: string, year: string) => `${Number(day)} ${ENGLISH_MONTHS[month.slice(0, 3).toLowerCase()] ?? month} ${year}`,
+    (_, month: string, day: string, year: string) => `${Number(day)} ${months[month.slice(0, 3).toLowerCase()] ?? month} ${year}`,
   );
   return dated.replace(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+(?=–|\s*(?:km²|m²|ha|km|nmi|m|%|°))/g, (token) => {
     const value = Number(token.replace(/,/g, ""));
     if (!Number.isFinite(value)) return token;
     const digits = token.includes(".") ? (token.split(".")[1]?.length ?? 0) : 0;
-    return formatGroupedNumber(value, digits, "es");
+    return formatGroupedNumber(value, digits, language);
   });
 }
 
@@ -573,9 +585,21 @@ export function shownAcquired(iso: string | null, label: string, language: Local
   return formatAcquired(iso, /\d:\d/.test(label), language);
 }
 
-export function shownSceneLine(result: ImageryResult, language: Locale): string {
+export function shownCloudLabel(result: ImageryResult, aoiClear?: number | null): string {
+  if (!AOI_CLEAR_SOURCES.has(result.sourceId)) return result.cloudLabel;
+  if (aoiClear === undefined) return result.cloudLabel;
+  const percent = sceneCloudPercent(result, aoiClear);
+  if (percent == null) return result.cloudLabel;
+  return formatCloudCover(percent, true);
+}
+
+export function shownSceneLine(result: ImageryResult, language: Locale, aoiClear?: number | null): string {
   if (result.catalogLink) return translate(language, "Not searched");
   const when = shownAcquired(result.acquiredAt, result.acquiredLabel, language);
   const resolution = translate(language, result.resolutionLabel);
-  return result.cloudCover == null ? `${when} · ${resolution}` : `${when} · ${resolution} · ${translate(language, result.cloudLabel)}`;
+  const cloud = shownCloudLabel(result, aoiClear);
+  const hasCloud = AOI_CLEAR_SOURCES.has(result.sourceId)
+    ? aoiClear != null || result.cloudCover != null
+    : result.cloudCover != null;
+  return hasCloud ? `${when} · ${resolution} · ${translate(language, cloud)}` : `${when} · ${resolution}`;
 }
