@@ -1117,12 +1117,12 @@ function FormatLinks({ feature }: { feature: ExportFeature }) {
     ["shp", "Shapefile"],
   ] as const;
   return (
-    <div className="pointer-events-auto flex items-center gap-x-3">
+    <div className="glass pointer-events-auto flex max-w-full items-center gap-3 rounded-full px-3 text-sm leading-none">
       {links.map(([format, label]) => (
         <button
           key={format}
           type="button"
-          className="inline-flex h-8 items-center bg-transparent p-0 text-sm font-medium leading-none text-blue"
+          className="inline-flex h-11 items-center bg-transparent p-0 text-sm font-medium leading-none text-blue"
           onClick={() => {
             void geometryFile(feature, format).then((file) => {
               const url = URL.createObjectURL(file.blob);

@@ -501,22 +501,22 @@ describe("full-resolution tiles", () => {
 });
 
 describe("rate limit address", () => {
-  it("prefers the platform address and does not put visitors in one bucket", () => {
-    const headers = new Headers({
+  it("uses only the platform address and ignores headers a visitor can forge", () => {
+    const forged = {
       "x-forwarded-for": "203.0.113.9, 198.51.100.8",
       "x-real-ip": "203.0.113.4",
-      "x-vercel-forwarded-for": "192.0.2.10",
-    });
-    expect(platformClientAddress(headers)).toBe("192.0.2.10");
-    expect(platformClientAddress(new Headers({ "x-forwarded-for": "203.0.113.9, 198.51.100.8" }))).toBe("198.51.100.8");
-    expect(platformClientAddress(new Headers({ "x-real-ip": "203.0.113.4" }))).toBe("203.0.113.4");
-    expect(platformClientAddress(new Headers({ "x-vercel-forwarded-for": "not-an-ip", "x-real-ip": "198.51.100.20" }))).toBe("198.51.100.20");
-    const first = "a".repeat(32);
-    const second = "b".repeat(32);
-    expect(platformClientAddress(new Headers({ "x-nadir-visitor": first }))).toBe(`visitor:${first}`);
-    expect(platformClientAddress(new Headers({ cookie: `nadir_rl=${second}` }))).not.toBe(platformClientAddress(new Headers({ cookie: `nadir_rl=${first}` })));
+      "cf-connecting-ip": "198.51.100.7",
+      forwarded: 'for=203.0.113.9',
+      "x-nadir-visitor": "a".repeat(32),
+      cookie: `nadir_rl=${"b".repeat(32)}`,
+      "user-agent": "spoofed",
+    };
+    expect(platformClientAddress(new Headers({ ...forged, "x-vercel-forwarded-for": "192.0.2.10" }))).toBe("192.0.2.10");
+    expect(platformClientAddress(new Headers({ ...forged, "x-vercel-forwarded-for": "203.0.113.9, 192.0.2.20" }))).toBe("192.0.2.20");
+    expect(platformClientAddress(new Headers(forged))).toBe("direct");
+    expect(platformClientAddress(new Headers({ "x-vercel-forwarded-for": "not-an-ip" }))).toBe("direct");
+    expect(platformClientAddress(new Headers())).toBe("direct");
     expect(platformClientAddress(new Headers())).not.toBe("shared");
-    expect(platformClientAddress(new Headers({ "user-agent": "one" }))).not.toBe(platformClientAddress(new Headers({ "user-agent": "two" })));
   });
 });
 
