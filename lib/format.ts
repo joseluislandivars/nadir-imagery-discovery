@@ -12,15 +12,19 @@ export function formatResolutionMeters(meters: number | null | undefined): strin
   return `${(Math.round(meters * 100) / 100).toFixed(2)} m`;
 }
 
+/** Same rounding the cloud label uses: tenths under 10%, whole percent otherwise. */
+export function displayedCloudPercent(value: number): number {
+  const clamped = Math.max(0, Math.min(100, value));
+  if (clamped < 10) return Math.round(clamped * 10) / 10;
+  return Math.round(clamped);
+}
+
 export function formatCloudCover(value: number | null | undefined, applicable: boolean): string {
   if (!applicable) return "Not applicable";
   if (value == null || !Number.isFinite(value)) return "Not provided";
-  const clamped = Math.max(0, Math.min(100, value));
-  if (clamped < 10) {
-    const rounded = Math.round(clamped * 10) / 10;
-    return Number.isInteger(rounded) ? `${rounded.toFixed(0)}%` : `${rounded.toFixed(1)}%`;
-  }
-  return `${Math.round(clamped)}%`;
+  const shown = displayedCloudPercent(value);
+  if (shown < 10 && !Number.isInteger(shown)) return `${shown.toFixed(1)}%`;
+  return `${shown.toFixed(0)}%`;
 }
 
 export function formatAcquired(iso: string | null | undefined, showTime: boolean): string {

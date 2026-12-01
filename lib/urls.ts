@@ -16,6 +16,8 @@ const PROXY_HOSTS = new Set([
 const SIGNED_HOSTS = new Set([
   "landsateuwest.blob.core.windows.net",
   "naipeuwest.blob.core.windows.net",
+  "hls2euwest.blob.core.windows.net",
+  "elevationeuwest.blob.core.windows.net",
 ]);
 
 export function isSafeHttpsUrl(value: string): boolean {

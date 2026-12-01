@@ -3,6 +3,7 @@
 import * as maplibregl from "maplibre-gl";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { BASEMAPS } from "@/components/map/basemaps";
+import { northeastCorner } from "@/lib/aoi-view";
 import { rectangleBetween } from "@/lib/files";
 import { geometryBBox } from "@/lib/geo";
 import { catalogColor } from "@/lib/catalog";
@@ -45,12 +46,51 @@ export const MapCanvas = forwardRef<MapHandle, {
   opacity: number;
   drawMode: boolean;
   sheetOpen: boolean;
+  showAoi: boolean;
+  onHideAoi: () => void;
+  measureActive: boolean;
+  measureData: GeoJSON.FeatureCollection | null;
+  measureLabel: string | null;
+  measureAnchor: [number, number] | null;
+  onMeasurePoint: (lng: number, lat: number) => void;
+  onMeasureCursor: (lng: number, lat: number) => void;
+  onMeasureFinish: () => void;
+  comparePreview: Preview;
+  swipe: number;
+  onSwipe: (value: number) => void;
   onDraw: (geometry: AreaGeometry) => void;
   onView: (view: { center: [number, number]; zoom: number; bounds: BBox }) => void;
   onReady: () => void;
   onPreviewError: () => void;
+  onNdviError: () => void;
 }>(function MapCanvas(
-  { basemap, aoi, footprints, showFootprints, preview, opacity, drawMode, sheetOpen, onDraw, onView, onReady, onPreviewError },
+  {
+    basemap,
+    aoi,
+    footprints,
+    showFootprints,
+    preview,
+    opacity,
+    drawMode,
+    sheetOpen,
+    showAoi,
+    onHideAoi,
+    measureActive,
+    measureData,
+    measureLabel,
+    measureAnchor,
+    onMeasurePoint,
+    onMeasureCursor,
+    onMeasureFinish,
+    comparePreview,
+    swipe,
+    onSwipe,
+    onDraw,
+    onView,
+    onReady,
+    onPreviewError,
+    onNdviError,
+  },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -59,14 +99,27 @@ export const MapCanvas = forwardRef<MapHandle, {
   const locationRef = useRef<[number, number] | null>(null);
   const locationLabelRef = useRef<string | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
-  const overlayRef = useRef({ aoi, footprints, showFootprints, preview, opacity });
+  const overlayRef = useRef({ aoi, footprints, showFootprints, preview, opacity, showAoi, measureData, measureLabel, measureAnchor });
+  const onHideAoiRef = useRef(onHideAoi);
+  const closeRef = useRef<maplibregl.Marker | null>(null);
+  const measureMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const compareHostRef = useRef<HTMLDivElement>(null);
+  const onMeasurePointRef = useRef(onMeasurePoint);
+  const onMeasureCursorRef = useRef(onMeasureCursor);
+  const onMeasureFinishRef = useRef(onMeasureFinish);
+  const onNdviErrorRef = useRef(onNdviError);
   const onViewRef = useRef(onView);
   const onReadyRef = useRef(onReady);
   const onDrawRef = useRef(onDraw);
   const onPreviewErrorRef = useRef(onPreviewError);
   const basemapRef = useRef(basemap);
   const appliedBasemap = useRef<BasemapId>("satellite");
-  overlayRef.current = { aoi, footprints, showFootprints, preview, opacity };
+  overlayRef.current = { aoi, footprints, showFootprints, preview, opacity, showAoi, measureData, measureLabel, measureAnchor };
+  onHideAoiRef.current = onHideAoi;
+  onMeasurePointRef.current = onMeasurePoint;
+  onMeasureCursorRef.current = onMeasureCursor;
+  onMeasureFinishRef.current = onMeasureFinish;
+  onNdviErrorRef.current = onNdviError;
   basemapRef.current = basemap;
   onViewRef.current = onView;
   onReadyRef.current = onReady;
@@ -123,6 +176,28 @@ export const MapCanvas = forwardRef<MapHandle, {
       }
     });
     map.on("moveend", () => onViewRef.current(readView(map)));
+    const tileRetries = new Map<string, number>();
+    let styleRetries = 0;
+    map.on("error", (event) => {
+      const sourceId = (event as { sourceId?: string }).sourceId;
+      if (sourceId) {
+        const count = (tileRetries.get(sourceId) ?? 0) + 1;
+        if (count > 3) return;
+        tileRetries.set(sourceId, count);
+        window.setTimeout(() => {
+          if (mapRef.current !== map || !map.getSource(sourceId)) return;
+          map.refreshTiles(sourceId);
+        }, 400 * count);
+        return;
+      }
+      if (styleRetries >= 2 || map.isStyleLoaded()) return;
+      styleRetries += 1;
+      window.setTimeout(() => {
+        if (mapRef.current !== map) return;
+        map.setStyle(BASEMAPS[basemapRef.current]);
+        map.once("style.load", () => syncOverlays(map));
+      }, 600 * styleRetries);
+    });
     mapRef.current = map;
     const observer = new ResizeObserver(() => map.resize());
     observer.observe(containerRef.current);
@@ -145,7 +220,7 @@ export const MapCanvas = forwardRef<MapHandle, {
   useEffect(() => {
     if (!readyRef.current) return;
     syncOverlays(mapRef.current);
-  }, [aoi, footprints, showFootprints, preview, opacity]);
+  }, [aoi, footprints, showFootprints, preview, opacity, showAoi, measureData, measureLabel, measureAnchor]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -291,15 +366,97 @@ export const MapCanvas = forwardRef<MapHandle, {
     if (!previewPath) return;
     const image = new Image();
     image.onload = () => undefined;
-    image.onerror = () => onPreviewErrorRef.current();
+    image.onerror = () => {
+      if (previewPath.includes("/api/imagery/ndvi")) onNdviErrorRef.current();
+      else onPreviewErrorRef.current();
+    };
     image.src = previewPath;
   }, [preview]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    let cleanup = () => {};
+    const arm = () => {
+      cleanup();
+      cleanup = attachMeasure(map);
+    };
+    if (readyRef.current || map.loaded()) arm();
+    else map.once("load", arm);
+    return () => {
+      map.off("load", arm);
+      cleanup();
+    };
+
+    function attachMeasure(target: maplibregl.Map): () => void {
+      if (!measureActive || drawMode) {
+        if (!drawMode) {
+          target.doubleClickZoom.enable();
+          target.getCanvas().style.cursor = "";
+        }
+        return () => {};
+      }
+      target.doubleClickZoom.disable();
+      target.getCanvas().style.cursor = "crosshair";
+      const click = (event: maplibregl.MapMouseEvent) => {
+        if (event.originalEvent.detail > 1) return;
+        onMeasurePointRef.current(event.lngLat.lng, event.lngLat.lat);
+      };
+      const move = (event: maplibregl.MapMouseEvent) => onMeasureCursorRef.current(event.lngLat.lng, event.lngLat.lat);
+      const doubleClick = (event: maplibregl.MapMouseEvent) => {
+        event.preventDefault();
+        onMeasureFinishRef.current();
+      };
+      target.on("click", click);
+      target.on("mousemove", move);
+      target.on("dblclick", doubleClick);
+      return () => {
+        target.off("click", click);
+        target.off("mousemove", move);
+        target.off("dblclick", doubleClick);
+        target.doubleClickZoom.enable();
+        if (!drawMode) target.getCanvas().style.cursor = "";
+      };
+    }
+  }, [measureActive, drawMode]);
+
+  useEffect(() => {
+    const host = compareHostRef.current;
+    const main = mapRef.current;
+    if (!host || !main || !comparePreview) return;
+    const map = new maplibregl.Map({
+      container: host,
+      style: BASEMAPS[basemap],
+      center: main.getCenter(),
+      zoom: main.getZoom(),
+      bearing: main.getBearing(),
+      pitch: main.getPitch(),
+      interactive: false,
+      attributionControl: false,
+      maxZoom: 22,
+    });
+    const sync = () => {
+      map.jumpTo({ center: main.getCenter(), zoom: main.getZoom(), bearing: main.getBearing(), pitch: main.getPitch() });
+    };
+    map.on("load", () => {
+      sync();
+      applyPreview(map, comparePreview, opacity);
+    });
+    main.on("move", sync);
+    return () => {
+      main.off("move", sync);
+      map.remove();
+    };
+  }, [comparePreview, basemap, opacity]);
 
 const pendingSync = new WeakMap<maplibregl.Map, boolean>();
 
 function syncOverlays(map: maplibregl.Map | null) {
   if (!map) return;
-  placeLocationLabel(map, locationRef.current, locationLabelRef.current, markerRef);
+  const shown = overlayRef.current.showAoi;
+  placeLocationLabel(map, shown ? locationRef.current : null, shown ? locationLabelRef.current : null, markerRef);
+  placeAoiClose(map, shown ? overlayRef.current.aoi : null, closeRef, () => onHideAoiRef.current());
+  placeMeasureLabel(map, overlayRef.current.measureAnchor, overlayRef.current.measureLabel, measureMarkerRef);
   if (!map.isStyleLoaded()) {
     if (!pendingSync.get(map)) {
       pendingSync.set(map, true);
@@ -330,11 +487,12 @@ function syncOverlays(map: maplibregl.Map | null) {
           }
         : empty,
     );
-    setGeoJSON(map, "aoi", overlay.aoi);
+    setGeoJSON(map, "aoi", overlay.showAoi ? overlay.aoi : null);
+    setGeoJSON(map, "measure", overlay.measureData);
     setGeoJSON(
       map,
       "location",
-      locationRef.current
+      overlay.showAoi && locationRef.current
         ? {
             type: "Feature",
             properties: {},
@@ -349,12 +507,49 @@ function syncOverlays(map: maplibregl.Map | null) {
   }
 
   return (
-    <div
-      ref={containerRef}
-      className="map-root"
-      data-sheet={sheetOpen ? "open" : "closed"}
-      style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
-    />
+    <div className="map-root" data-sheet={sheetOpen ? "open" : "closed"} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}>
+      <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />
+      <div
+        ref={compareHostRef}
+        style={{
+          position: "absolute",
+          inset: 0,
+          pointerEvents: "none",
+          clipPath: comparePreview ? `inset(0 0 0 ${swipe}%)` : undefined,
+          visibility: comparePreview ? "visible" : "hidden",
+        }}
+      />
+      {comparePreview ? (
+        <div
+          role="slider"
+          aria-label="Swipe"
+          aria-valuemin={8}
+          aria-valuemax={92}
+          aria-valuenow={Math.round(swipe)}
+          tabIndex={0}
+          onPointerDown={(event) => {
+            const bounds = event.currentTarget.parentElement?.getBoundingClientRect();
+            if (!bounds) return;
+            const move = (next: PointerEvent) => {
+              const ratio = ((next.clientX - bounds.left) / bounds.width) * 100;
+              onSwipe(Math.max(8, Math.min(92, ratio)));
+            };
+            const end = () => {
+              window.removeEventListener("pointermove", move);
+              window.removeEventListener("pointerup", end);
+            };
+            window.addEventListener("pointermove", move);
+            window.addEventListener("pointerup", end);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowLeft") onSwipe(Math.max(8, swipe - 4));
+            if (event.key === "ArrowRight") onSwipe(Math.min(92, swipe + 4));
+          }}
+          className="aoi-swipe"
+          style={{ left: `${swipe}%` }}
+        />
+      ) : null}
+    </div>
   );
 });
 
@@ -401,6 +596,30 @@ function ensureBase(map: maplibregl.Map) {
       paint: { "line-color": "#0071e3", "line-width": 2 },
     });
   }
+  if (!map.getSource("measure")) {
+    map.addSource("measure", { type: "geojson", data: empty });
+    map.addLayer({
+      id: "measure-fill",
+      type: "fill",
+      source: "measure",
+      filter: ["==", ["geometry-type"], "Polygon"],
+      paint: { "fill-color": "#1d1d1f", "fill-opacity": 0.08 },
+    });
+    map.addLayer({
+      id: "measure-line",
+      type: "line",
+      source: "measure",
+      filter: ["!=", ["geometry-type"], "Point"],
+      paint: { "line-color": "#1d1d1f", "line-width": 2 },
+    });
+    map.addLayer({
+      id: "measure-points",
+      type: "circle",
+      source: "measure",
+      filter: ["any", ["==", ["geometry-type"], "Point"], ["==", ["geometry-type"], "MultiPoint"]],
+      paint: { "circle-radius": 4, "circle-color": "#1d1d1f", "circle-stroke-width": 2, "circle-stroke-color": "#ffffff" },
+    });
+  }
   if (!map.getSource("location")) {
     map.addSource("location", { type: "geojson", data: empty });
     map.addLayer({
@@ -415,6 +634,62 @@ function ensureBase(map: maplibregl.Map) {
       },
     });
   }
+}
+
+function placeAoiClose(
+  map: maplibregl.Map,
+  aoi: AreaGeometry | null,
+  markerRef: { current: maplibregl.Marker | null },
+  onHide: () => void,
+) {
+  if (!aoi) {
+    markerRef.current?.remove();
+    markerRef.current = null;
+    return;
+  }
+  const corner = northeastCorner(geometryBBox(aoi));
+  let marker = markerRef.current;
+  if (!marker) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "aoi-close";
+    button.textContent = "×";
+    button.setAttribute("aria-label", "Hide area outline");
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      onHide();
+    });
+    marker = new maplibregl.Marker({ element: button, anchor: "bottom-left", offset: [6, -6] }).setLngLat(corner).addTo(map);
+    markerRef.current = marker;
+  } else {
+    marker.setLngLat(corner);
+  }
+}
+
+function placeMeasureLabel(
+  map: maplibregl.Map,
+  point: [number, number] | null,
+  label: string | null,
+  markerRef: { current: maplibregl.Marker | null },
+) {
+  if (!point || !label) {
+    markerRef.current?.remove();
+    markerRef.current = null;
+    return;
+  }
+  let marker = markerRef.current;
+  if (!marker) {
+    const element = document.createElement("div");
+    element.className = "measure-readout";
+    element.appendChild(document.createElement("span"));
+    marker = new maplibregl.Marker({ element, anchor: "top", offset: [0, 10] }).setLngLat(point).addTo(map);
+    markerRef.current = marker;
+  } else {
+    marker.setLngLat(point);
+  }
+  const caption = marker.getElement().querySelector("span");
+  if (caption) caption.textContent = label;
 }
 
 function placeLocationLabel(

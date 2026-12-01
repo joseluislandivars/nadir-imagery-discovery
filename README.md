@@ -19,8 +19,8 @@ Open http://127.0.0.1:3457. No API key is required. `npm test` runs the unit tes
 - Draw a rectangle, or drop a GeoJSON, KML, KMZ, or zipped shapefile (`.shp`, `.dbf`, and `.shx`) onto the map. The polygon is the search area.
 - **Search this area** uses the current map view. Views larger than about 200 by 200 km (40,000 km²) are refused.
 - Filter **All**, **Free**, or **Paid**. Free scenes come from the catalogs that are searched. **Free** also lists Copernicus Data Space and USGS EarthExplorer as links that need your own free account. **Paid** lists PlanetScope, SkySat, Maxar, and Airbus as quote-only cards. PlanetScope and SkySat open Planet Explorer at the current view. Copernicus and EarthExplorer open at the current area, and a Sentinel or Landsat scene also links to that provider at the scene. None of those portal cards is a scene.
-- Select a scene to show it on the map. Sentinel-2, Landsat, and NAIP load tiles from the original file, so the picture stays sharp at the scene’s resolution. A quick image is only a fallback. The basemap menu can be set to None to hide the reference map.
-- Download is offered only when the catalog publishes an authorized file. Landsat and NAIP downloads are short-lived public links from Planetary Computer. Paid imagery is not purchased inside Nadir.
+- Select a scene to show it on the map. Sentinel-2, Sentinel-1, Landsat, HLS, NAIP, Copernicus DEM, and Maxar Open Data (when a visual file is published) load tiles from the original file. Sentinel-1 is drawn from VV in decibels. A quick image is only a fallback. The basemap menu can be set to None to hide the reference map. The X on the search outline hides that outline without clearing the search; the area label shows it again. Clear removes the area. The ruler measures distance, area, or a point without changing the search.
+- Download is offered only when the catalog publishes an authorized file. Landsat, NAIP, HLS, and Copernicus DEM downloads are short-lived public links from Planetary Computer. Paid imagery is not purchased inside Nadir.
 - Favorites are stored in this browser only (`localStorage`, up to 100). Share copies a link to the view, the area, the filters, and the selected result when there is one. A shared link searches the public catalogs again. It does not sign the recipient into a provider.
 
 ## Catalogs that are searched
@@ -28,15 +28,17 @@ Open http://127.0.0.1:3457. No API key is required. `npm test` runs the unit tes
 | Catalog | Where it comes from | What you can do |
 | --- | --- | --- |
 | Sentinel-2 Collection 1 Level-2A | [Element 84 Earth Search](https://earth-search.aws.element84.com) | Tiles from the public true-color GeoTIFF. About 10 m. |
-| Sentinel-1 Level-1 GRD | Element 84 Earth Search | Radar quicklook and public measurement files. About 20 m. Files are large. |
+| Sentinel-1 Level-1 GRD | Element 84 Earth Search | VV tiles in decibels, plus the public measurement file. About 20 m. Files are large. |
 | Landsat Collection 2 Level-2 | [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com) | Color tiles from the scene and band downloads through a short-lived public link. 30 m optical. |
+| HLS | Microsoft Planetary Computer | Harmonized Landsat Sentinel-2, HLSL30 and HLSS30 v2.0. 30 m. Cloud cover and dates apply. The download is the red band. |
 | NAIP | Microsoft Planetary Computer | US aerial orthophotos, usually 0.60 m or 1 m. Tiles from the GeoTIFF, plus a download link. |
-| OpenAerialMap | [OpenAerialMap](https://openaerialmap.org) | Community uploads only. Most places have none. License is whatever the contributor recorded. |
-| Maxar Open Data | Bundled event list from the public STAC catalog | Disaster-response events, not every scene. CC BY-NC 4.0. Refresh with `npm run maxar-index`. |
+| Copernicus DEM | Microsoft Planetary Computer | GLO-30 elevation. One-degree tiles for the area. The date is the product date, and cloud cover does not apply. |
+| OpenAerialMap | [imagery.hotosm.org](https://imagery.hotosm.org) | Community uploads only. Most places have none. License is whatever the contributor recorded. The scene link opens that image on the HOT imagery map. |
+| Maxar Open Data | Bundled event list from the public STAC catalog | Disaster-response events, not every scene. A visual scene is drawn when the catalog publishes one. CC BY-NC 4.0. Refresh with `npm run maxar-index`. |
 
 Each search returns up to 12 of the newest scenes per optical or radar catalog, and up to 8 overlapping Maxar events. A source can fail on its own; the others still appear, with the error named in the panel.
 
-The default date range is the last three years, so a recent NAIP flight is included. Presets cover 90 days, 1 year, 3 years, and 5 years. The maximum span is 10 years. Cloud cover defaults to 40% and applies only to Sentinel-2 and Landsat. Dragging the limit hides scenes already loaded that are cloudier, and raising it above that search runs the search again. Radar, NAIP, OpenAerialMap, and scenes that omit cloud cover stay in the list. Scene footprints stay hidden until Show footprints is on; the selected scene can still outline. Sort the returned scenes by date, by resolution, or by cloud cover.
+The default date range is the last three years, so a recent NAIP flight is included. Presets cover 90 days, 1 year, 3 years, and 5 years. The maximum span is 10 years. Cloud cover defaults to 40% and applies to Sentinel-2, Landsat, and HLS. Dragging the limit hides scenes already loaded that are cloudier, and raising it above that search runs the search again. Radar, NAIP, Copernicus DEM, OpenAerialMap, and scenes that omit cloud cover stay in the list. Copernicus DEM is not filtered by the search dates. Scene footprints stay hidden until Show footprints is on; the selected scene can still outline. Sort the returned scenes by date, by resolution, or by cloud cover.
 
 ## Portals that are linked, not searched
 
@@ -80,4 +82,4 @@ How to cite: Landivar Scott, Jose Luis. Nadir. Texas A&M AgriLife Research, 2026
 
 Nadir is released under the MIT License. See [LICENSE](LICENSE).
 
-Imagery licenses stay with the providers: Copernicus Sentinel data, USGS/NASA public domain, USDA public domain, contributor terms on OpenAerialMap, and CC BY-NC 4.0 for Maxar Open Data. Basemap attribution is on the map. Do not commit provider credentials. This repository reads no API keys. If a later catalog needs a token, put it in a server environment variable that is not prefixed with `NEXT_PUBLIC_`.
+Imagery licenses stay with the providers: Copernicus Sentinel data, USGS/NASA public domain, USDA public domain, LP DAAC terms for HLS, the Copernicus license for Copernicus DEM, contributor terms on OpenAerialMap, and CC BY-NC 4.0 for Maxar Open Data. Basemap attribution is on the map. Do not commit provider credentials. This repository reads no API keys. If a later catalog needs a token, put it in a server environment variable that is not prefixed with `NEXT_PUBLIC_`.

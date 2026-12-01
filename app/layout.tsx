@@ -10,7 +10,7 @@ const geist = Geist({
 export const metadata: Metadata = {
   title: "Nadir",
   description:
-    "Find satellite and aerial imagery for any place. Compare Sentinel-2, Landsat, NAIP, Sentinel-1, OpenAerialMap, and Maxar Open Data. Commercial archives are linked, not searched.",
+    "Find satellite and aerial imagery for any place. Compare Sentinel-2, Landsat, HLS, NAIP, Copernicus DEM, Sentinel-1, OpenAerialMap, and Maxar Open Data. Commercial archives are linked, not searched.",
 };
 
 export const viewport: Viewport = {

@@ -43,6 +43,12 @@ export type StacSourceProfile = {
   previewNote: string;
   shareAccessNote: string;
   hostLabel: string;
+  /** Extra STAC collections searched with collectionId. */
+  collectionIds?: string[];
+  /** Leave the search date range off. The item date is the product date. */
+  skipDatetime?: boolean;
+  /** STAC asset key used as the one full-resolution download. */
+  fullAsset?: string;
   extraResolution?: (properties: Record<string, unknown>) => {
     meters: number | null;
     label: string;
@@ -57,6 +63,8 @@ const ASSET_TITLES: Record<string, string> = {
   image: "Orthophoto",
   thumbnail: "Browse image",
   red: "Red band",
+  b04: "Red band",
+  data: "Elevation",
   green: "Green band",
   blue: "Blue band",
   nir: "Near infrared",
@@ -124,7 +132,10 @@ function collectAssets(profile: StacSourceProfile, feature: StacFeature): AssetL
   const links: AssetLink[] = [];
   const thumb = assets.thumbnail;
   if (thumb) links.push(toAsset(profile, feature.id, "thumbnail", thumb, "browse"));
-  const name = FULL_ASSETS.find((candidate) => assets[candidate]);
+  const name =
+    profile.fullAsset && assets[profile.fullAsset]
+      ? profile.fullAsset
+      : FULL_ASSETS.find((candidate) => assets[candidate]);
   const full = name ? assets[name] : undefined;
   if (name && full) links.push(toAsset(profile, feature.id, name, full, "full"));
   return links.filter((link) => link.href || link.downloadPath);
@@ -140,16 +151,17 @@ function toAsset(
   const publicHref = profile.downloads === "public" ? resolvePublicHref(asset.href) : null;
   const signed = profile.downloads === "signed" && typeof asset.href === "string" && asset.href.startsWith("https://");
   const type = mediaTypeLabel(asset.type ?? null);
-  const title = ASSET_TITLES[name] ?? asset.title ?? name;
+  const id = name.toLowerCase();
+  const title = ASSET_TITLES[name] ?? ASSET_TITLES[id] ?? asset.title ?? name;
   const downloadable = role === "full" && (publicHref != null || signed);
   return {
-    id: name,
+    id,
     title: type ? `${title} · ${type}` : title,
     role,
     mediaType: asset.type ?? null,
     sizeBytes: typeof asset["file:size"] === "number" ? asset["file:size"] : null,
     href: publicHref,
-    downloadPath: downloadable ? downloadPath(profile.sourceId, itemId, name) : null,
+    downloadPath: downloadable ? downloadPath(profile.sourceId, itemId, id) : null,
     hostLabel: profile.hostLabel,
   };
 }
@@ -192,12 +204,19 @@ function cardImageOf(profile: StacSourceProfile, itemId: string, thumb: AssetLin
   return thumb?.href ?? null;
 }
 
+export function planetaryCollection(profile: StacSourceProfile, itemId: string): string {
+  if (itemId.startsWith("HLS.L30.")) return "hls2-l30";
+  if (itemId.startsWith("HLS.S30.")) return "hls2-s30";
+  return profile.collectionId;
+}
+
 function externalUrl(profile: StacSourceProfile, itemId: string): string | null {
   if (profile.downloads === "public") {
     const url = `https://earth-search.aws.element84.com/v1/collections/${profile.collectionId}/items/${encodeURIComponent(itemId)}`;
     return isSafeHttpsUrl(url) ? url : null;
   }
-  const url = `https://planetarycomputer.microsoft.com/api/stac/v1/collections/${profile.collectionId}/items/${encodeURIComponent(itemId)}`;
+  const collection = planetaryCollection(profile, itemId);
+  const url = `https://planetarycomputer.microsoft.com/api/stac/v1/collections/${collection}/items/${encodeURIComponent(itemId)}`;
   return isSafeHttpsUrl(url) ? url : null;
 }
 

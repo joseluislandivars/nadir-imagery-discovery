@@ -18,9 +18,48 @@ export type OamRecord = {
     license?: string;
     thumbnail?: string;
     tms?: string;
+    tilejson?: string;
+    url?: string;
     sensor?: string;
   };
 };
+
+const OAM_S3_HOSTS: Record<string, string> = {
+  "oin-hotosm": "oin-hotosm-prod.s3.us-east-1.amazonaws.com",
+  "oin-hotosm-prod": "oin-hotosm-prod.s3.us-east-1.amazonaws.com",
+  "oin-hotosm-temp": "oin-hotosm-temp.s3.us-east-1.amazonaws.com",
+  "hotosm-oam": "hotosm-oam.s3.us-east-1.amazonaws.com",
+};
+
+/** The single-record metadata endpoint returns `results` as one object. Search returns an array. */
+export function oamRecordFromPayload(payload: unknown): OamRecord | null {
+  if (!payload || typeof payload !== "object") return null;
+  const body = payload as { results?: OamRecord | OamRecord[]; uuid?: string };
+  if (Array.isArray(body.results)) return body.results[0] ?? null;
+  if (body.results && typeof body.results === "object") return body.results;
+  if (typeof body.uuid === "string") return body as OamRecord;
+  return null;
+}
+
+/** Original GeoTIFF. `uuid` is the published file URL; `properties.url` is the same object as s3://. */
+export function oamOriginalHref(record: OamRecord): string | null {
+  const candidates = [record.uuid, oamS3ToHttps(record.properties?.url)];
+  for (const candidate of candidates) {
+    const href = canonicalDownloadUrl(candidate);
+    if (href) return href;
+  }
+  return null;
+}
+
+function oamS3ToHttps(value: string | undefined): string | null {
+  if (!value) return null;
+  const match = /^s3:\/\/([a-z0-9.-]+)\/(.+)$/i.exec(value.trim());
+  if (!match?.[1] || !match[2]) return null;
+  const host = OAM_S3_HOSTS[match[1].toLowerCase()];
+  if (!host) return null;
+  const key = match[2].split("/").filter(Boolean).map((part) => encodeURIComponent(part)).join("/");
+  return key ? `https://${host}/${key}` : null;
+}
 
 export function oamToResult(record: OamRecord): ImageryResult | null {
   const bbox = asBBox(record.bbox);
@@ -28,10 +67,10 @@ export function oamToResult(record: OamRecord): ImageryResult | null {
   const acquired = record.acquisition_start ?? null;
   const resolution = resolutionOf(record.gsd);
   const thumbnail = safeUrl(record.properties?.thumbnail);
-  const download = canonicalDownloadUrl(record.uuid);
+  const download = oamOriginalHref(record);
   const downloadId = record._id && isSafeItemId(record._id) ? record._id : null;
   const tiles = tileTemplate(record.properties?.tms);
-  const itemId = stableId(record._id || record.uuid || record.title || bbox.join(","));
+  const itemId = downloadId ?? stableId(record._id || record.uuid || record.title || bbox.join(","));
   const license = record.properties?.license?.trim() || null;
   return {
     id: `aerial:${itemId}`,
@@ -86,13 +125,13 @@ export function oamToResult(record: OamRecord): ImageryResult | null {
           },
         ]
       : [],
-    externalUrl: "https://openaerialmap.org/",
+    externalUrl: "https://imagery.hotosm.org/",
     externalLabel: "Open OpenAerialMap",
     extras: [
       ...(record.properties?.sensor ? [{ label: "Sensor", value: record.properties.sensor }] : []),
       { label: "Upload title", value: record.title?.trim() || "Not provided" },
     ],
-    warnings: download ? [] : ["Metadata is available, but the original file link is missing."],
+    warnings: [],
     shareAccessNote:
       "This upload is listed from the public OpenAerialMap catalog. The recipient does not need an account to view it. The contributor's license still applies.",
     needsOwnAccount: false,

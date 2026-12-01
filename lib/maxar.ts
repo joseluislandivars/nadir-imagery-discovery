@@ -23,6 +23,7 @@ export function eventsOverlapping(
 
 export function eventToResult(event: MaxarEvent): ImageryResult {
   const acquired = event.end ?? event.start;
+  const eventStart = mappedEventStart(event);
   const external = `https://radiantearth.github.io/stac-browser/#/external/${encodeURIComponent(event.collectionUrl)}`;
   return {
     id: `maxar-open:${event.id}`,
@@ -50,8 +51,11 @@ export function eventToResult(event: MaxarEvent): ImageryResult {
     bbox: event.bbox,
     cardImage: null,
     preview: {
-      type: "none",
-      reason: "The event index does not include one preview image. Open the event catalog to see individual scenes.",
+      type: "tiles",
+      pathTemplate: `/api/imagery/tiles?source=maxar-open&item=${encodeURIComponent(event.id)}&z={z}&x={x}&y={y}`,
+      tileSize: 256,
+      maxZoom: 18,
+      fallbackPath: `/api/imagery/preview?source=maxar-open&item=${encodeURIComponent(event.id)}`,
     },
     previewNote: "No preview is available for the event as a whole.",
     fullResolutionNote:
@@ -60,7 +64,7 @@ export function eventToResult(event: MaxarEvent): ImageryResult {
     externalUrl: external,
     externalLabel: "Open event catalog",
     extras: [
-      { label: "Event start", value: formatAcquired(event.start, true) },
+      { label: "Event start", value: formatAcquired(eventStart, eventStart === event.start) },
       { label: "Event end", value: formatAcquired(event.end, true) },
       { label: "Match", value: "The event extent intersects your area. Individual scenes may cover only part of it." },
     ],
@@ -74,6 +78,42 @@ export function eventToResult(event: MaxarEvent): ImageryResult {
     catalogLink: false,
     coverageNote: "Disaster-response activation. Not a continuous archive.",
   };
+}
+
+const MONTHS: Record<string, string> = {
+  jan: "01",
+  feb: "02",
+  mar: "03",
+  apr: "04",
+  may: "05",
+  jun: "06",
+  jul: "07",
+  aug: "08",
+  sep: "09",
+  oct: "10",
+  nov: "11",
+  dec: "12",
+};
+
+/** Catalog extent start is often a pre-event baseline. Prefer the month named on the event when that start is much earlier. */
+export function mappedEventStart(event: Pick<MaxarEvent, "id" | "title" | "start">): string | null {
+  const named = namedMonth(event.id) ?? namedMonth(event.title);
+  if (!named) return event.start;
+  if (!event.start) return `${named}-01`;
+  const startDay = event.start.slice(0, 10);
+  if (startDay.slice(0, 7) === named) return event.start;
+  const namedTime = Date.parse(`${named}-01T00:00:00Z`);
+  const startTime = Date.parse(`${startDay}T00:00:00Z`);
+  if (!Number.isFinite(namedTime) || !Number.isFinite(startTime)) return event.start;
+  if ((namedTime - startTime) / 86_400_000 > 45) return `${named}-01`;
+  return event.start;
+}
+
+function namedMonth(value: string): string | null {
+  const match = value.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[- ]((?:19|20)\d{2})\b/i);
+  if (!match?.[1] || !match[2]) return null;
+  const month = MONTHS[match[1].slice(0, 3).toLowerCase()];
+  return month ? `${match[2]}-${month}` : null;
 }
 
 function datesOverlap(event: MaxarEvent, from: string, to: string): boolean {

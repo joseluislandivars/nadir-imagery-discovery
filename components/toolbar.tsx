@@ -7,6 +7,7 @@ import {
   Minus,
   Pentagon,
   Plus,
+  Ruler,
   Share,
   Star,
   Upload,
@@ -16,6 +17,7 @@ import { BASEMAP_LABELS } from "@/components/map/basemaps";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
+import { AREA_UNITS, DISTANCE_UNITS, type AreaUnit, type DistanceUnit, type MeasureMode } from "@/lib/measure";
 import type { BasemapId } from "@/lib/types";
 
 export function Toolbar({
@@ -26,6 +28,16 @@ export function Toolbar({
   onLocate,
   onBasemap,
   onToggleDraw,
+  measureOpen,
+  measureMode,
+  distanceUnit,
+  areaUnit,
+  measureReadout,
+  onToggleMeasure,
+  onMeasureMode,
+  onDistanceUnit,
+  onAreaUnit,
+  onMeasureClear,
   onFile,
   onCoordinates,
   onFavorites,
@@ -38,6 +50,16 @@ export function Toolbar({
   onLocate: () => void;
   onBasemap: (id: BasemapId) => void;
   onToggleDraw: () => void;
+  measureOpen: boolean;
+  measureMode: MeasureMode;
+  distanceUnit: DistanceUnit;
+  areaUnit: AreaUnit;
+  measureReadout: string | null;
+  onToggleMeasure: () => void;
+  onMeasureMode: (mode: MeasureMode) => void;
+  onDistanceUnit: (unit: DistanceUnit) => void;
+  onAreaUnit: (unit: AreaUnit) => void;
+  onMeasureClear: () => void;
   onFile: (file: File) => void;
   onCoordinates: (lat: number, lng: number) => void;
   onFavorites: () => void;
@@ -55,6 +77,9 @@ export function Toolbar({
         <Tool label={drawMode ? "Cancel drawing" : "Draw a search area"} pressed={drawMode} onClick={onToggleDraw}>
           <Pentagon className="h-4 w-4" />
         </Tool>
+        <Tool label="Measure" pressed={measureOpen} onClick={onToggleMeasure}>
+          <Ruler className="h-4 w-4" />
+        </Tool>
         <UploadButton onFile={onFile} />
         <CoordinateButton onCoordinates={onCoordinates} />
       </Group>
@@ -62,6 +87,54 @@ export function Toolbar({
         <Tool label="Favorites" onClick={onFavorites}><Star className="h-4 w-4" /></Tool>
         <Tool label="Share" onClick={onShare}><Share className="h-4 w-4" /></Tool>
       </Group>
+      {measureOpen ? (
+        <div className="glass w-full rounded-2xl p-2">
+          <div className="grid grid-cols-3 gap-1">
+            {(["distance", "area", "point"] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={measureMode === mode}
+                onClick={() => onMeasureMode(mode)}
+                className={cn("h-8 rounded-full text-sm font-medium capitalize", measureMode === mode ? "bg-blue/10 text-blue" : "bg-black/5")}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+          {measureMode !== "point" ? (
+            <label className="mt-2 block text-xs text-muted">
+              {measureMode === "area" ? "Area" : "Distance"}
+              <select
+                value={measureMode === "area" ? areaUnit : distanceUnit}
+                onChange={(event) => {
+                  if (measureMode === "area") onAreaUnit(event.target.value as AreaUnit);
+                  else onDistanceUnit(event.target.value as DistanceUnit);
+                }}
+                className="mt-1 h-9 w-full rounded-lg border border-black/10 bg-white px-2 text-sm text-ink"
+              >
+                {(measureMode === "area" ? AREA_UNITS : DISTANCE_UNITS).map((unit) => (
+                  <option key={unit.id} value={unit.id}>{unit.label}</option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          {measureMode === "area" ? (
+            <label className="mt-2 block text-xs text-muted">
+              Perimeter
+              <select value={distanceUnit} onChange={(event) => onDistanceUnit(event.target.value as DistanceUnit)} className="mt-1 h-9 w-full rounded-lg border border-black/10 bg-white px-2 text-sm text-ink">
+                {DISTANCE_UNITS.map((unit) => (
+                  <option key={unit.id} value={unit.id}>{unit.label}</option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <div className="mt-2 flex items-baseline justify-between gap-2">
+            <span className="whitespace-pre text-sm font-medium leading-snug">{measureReadout}</span>
+            <button type="button" className="shrink-0 bg-transparent p-0 text-sm leading-none text-muted" onClick={onMeasureClear}>Clear</button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

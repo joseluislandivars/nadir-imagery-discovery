@@ -138,6 +138,8 @@ export type Favorite = {
   zoom: number;
   geometry: AreaGeometry | null;
   result: ImageryResult | null;
+  /** Place or file name stored with a scene, so restoring the scene does not rename the area. */
+  areaName?: string | null;
 };
 
 export type ShareState = {
