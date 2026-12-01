@@ -4,6 +4,7 @@ import { gunzipSync } from "node:zlib";
 import JSZip from "jszip";
 import { AreaError } from "@/lib/geo";
 import {
+  cdsJobLocation,
   era5Area,
   era5Cell,
   era5Hours,
@@ -23,13 +24,20 @@ const FILE_TTL_MS = 6 * 60 * 60 * 1000;
 
 const monthMemory = new Map<string, Map<number, Era5Hour>>();
 const fileMemory = new Map<string, { at: number; text: string; filename: string }>();
+let acceptedToken: string | null | undefined;
+let tokenDenied = false;
 
 export function era5Configured(): boolean {
-  return cdsToken() != null;
+  return cdsCandidates().length > 0;
+}
+
+/** True only when CDS accepts one form of the key. A rejected key hides the button. */
+export async function era5Accepted(): Promise<boolean> {
+  return (await workingToken()) != null;
 }
 
 export async function era5WeatherFile(lat: number, lon: number, signal: AbortSignal): Promise<{ filename: string; text: string }> {
-  const token = cdsToken();
+  const token = await workingToken();
   if (!token) throw new AreaError("That download is not available.");
   const cell = era5Cell(lat, lon);
   const span = era5Span(Date.now());
@@ -39,8 +47,8 @@ export async function era5WeatherFile(lat: number, lon: number, signal: AbortSig
   const cached = fileMemory.get(cacheKey);
   if (cached && Date.now() - cached.at < FILE_TTL_MS) return { filename: cached.filename, text: cached.text };
   const hours = new Map<number, Era5Hour>();
-  for (const month of era5Months(span.start, span.end)) {
-    const part = await monthHours(token, cell, month, signal);
+  const parts = await mapLimit(era5Months(span.start, span.end), 4, (month) => monthHours(token, cell, month, signal));
+  for (const part of parts) {
     for (const [stamp, sample] of part) hours.set(stamp, sample);
   }
   const days: { day: CalendarDay; samples: Era5Hour[] }[] = [];
@@ -63,12 +71,32 @@ export async function era5WeatherFile(lat: number, lon: number, signal: AbortSig
   return { filename, text };
 }
 
-function cdsToken(): string | null {
+function cdsCandidates(): string[] {
   const token = readSecret("CDS_API_KEY");
-  if (!token) return null;
+  if (!token) return [];
+  const candidates = [token];
   const legacy = /^(\d+):(.+)$/.exec(token);
-  const personal = legacy?.[2]?.trim();
-  return personal || token;
+  const suffix = legacy?.[2]?.trim();
+  if (suffix && suffix !== token) candidates.push(suffix);
+  return candidates;
+}
+
+async function workingToken(): Promise<string | null> {
+  if (acceptedToken) return acceptedToken;
+  if (tokenDenied) return null;
+  const candidates = cdsCandidates();
+  if (candidates.length === 0) return null;
+  let denied = 0;
+  for (const token of candidates) {
+    const reply = await cdsCall(token, `${CDS}/jobs?limit=1`, { method: "GET" }, AbortSignal.timeout(8_000));
+    if (reply.status === 200) {
+      acceptedToken = token;
+      return token;
+    }
+    if (reply.status === 401 || reply.status === 403) denied += 1;
+  }
+  if (denied === candidates.length) tokenDenied = true;
+  return null;
 }
 
 async function monthHours(
@@ -80,7 +108,7 @@ async function monthHours(
   const key = `${cell.lat}:${cell.lon}:${month.year}-${month.month}:${month.days.join(",")}`;
   const saved = monthMemory.get(key);
   if (saved) return saved;
-  const job = await cdsJson(token, `${CDS}/processes/reanalysis-era5-single-levels/execution`, {
+  const job = await cdsCall(token, `${CDS}/processes/reanalysis-era5-single-levels/execution`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -104,18 +132,18 @@ async function monthHours(
       },
     }),
   }, signal);
-  if (!job || typeof job.jobID !== "string") throw new AreaError("That download is not available.");
-  const jobId = job.jobID;
+  const jobUrl = cdsJobLocation(job.body, job.location);
+  if (!jobUrl) throw new AreaError("That download is not available.");
   const deadline = Date.now() + 240_000;
-  let status = typeof job.status === "string" ? job.status : "accepted";
+  let status = typeof job.body?.status === "string" ? job.body.status : "accepted";
   while (status !== "successful") {
     if (status === "failed" || status === "rejected" || Date.now() > deadline) throw new AreaError("That download is not available.");
     await delay(3_000, signal);
-    const update = await cdsJson(token, `${CDS}/jobs/${jobId}`, { method: "GET" }, signal);
-    status = typeof update?.status === "string" ? update.status : "failed";
+    const update = await cdsCall(token, jobUrl, { method: "GET" }, signal);
+    status = typeof update.body?.status === "string" ? update.body.status : "failed";
   }
-  const results = await cdsJson(token, `${CDS}/jobs/${jobId}/results`, { method: "GET" }, signal);
-  const href = findDownload(results);
+  const results = await cdsCall(token, cdsResultsUrl(jobUrl), { method: "GET" }, signal);
+  const href = findDownload(results.body);
   if (!href) throw new AreaError("That download is not available.");
   const bytes = await downloadBytes(token, href, signal);
   if (!bytes) throw new AreaError("That download is not available.");
@@ -129,7 +157,9 @@ async function monthHours(
   return parsed;
 }
 
-async function cdsJson(token: string, url: string, init: RequestInit, signal: AbortSignal): Promise<Record<string, unknown> | null> {
+type CdsReply = { status: number; body: Record<string, unknown> | null; location: string | null };
+
+async function cdsCall(token: string, url: string, init: RequestInit, signal: AbortSignal): Promise<CdsReply> {
   const headers = new Headers(init.headers);
   headers.set("PRIVATE-TOKEN", token);
   headers.set("Accept", "application/json");
@@ -139,17 +169,42 @@ async function cdsJson(token: string, url: string, init: RequestInit, signal: Ab
     response = await fetch(url, { ...init, headers, redirect: "manual", signal, cache: "no-store" });
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") throw error;
-    return null;
+    return { status: 0, body: null, location: null };
   }
+  const location = response.headers.get("location");
   if (response.status !== 200 && response.status !== 201 && response.status !== 202) {
     await response.body?.cancel();
-    return null;
+    return { status: response.status, body: null, location };
   }
   try {
-    return (await response.json()) as Record<string, unknown>;
+    return { status: response.status, body: (await response.json()) as Record<string, unknown>, location };
   } catch {
-    return null;
+    return { status: response.status, body: null, location };
   }
+}
+
+function cdsResultsUrl(jobUrl: string): string {
+  const url = new URL(jobUrl);
+  url.search = "";
+  url.hash = "";
+  if (!url.pathname.endsWith("/results")) url.pathname = `${url.pathname.replace(/\/$/, "")}/results`;
+  return url.href;
+}
+
+async function mapLimit<T, R>(items: T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < items.length) {
+      const index = cursor;
+      cursor += 1;
+      const item = items[index];
+      if (item === undefined) continue;
+      out[index] = await run(item);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
+  return out;
 }
 
 async function downloadBytes(token: string, href: string, signal: AbortSignal): Promise<Uint8Array | null> {

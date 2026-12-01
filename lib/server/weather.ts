@@ -80,6 +80,10 @@ export async function weatherFile(lat: number, lon: number, signal: AbortSignal)
   return { filename, text };
 }
 
+export function nldasConfigured(): boolean {
+  return earthdataToken() != null;
+}
+
 function earthdataToken(): string | null {
   return readSecret("EARTHDATA_TOKEN");
 }

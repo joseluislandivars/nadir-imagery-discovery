@@ -1,8 +1,6 @@
 import "server-only";
 
-import { createReadStream } from "node:fs";
-import { Readable } from "node:stream";
-import { DownloadError, attachmentFilename, contentDisposition, downloadResponse, openAllowedDownload, safeRangeHeader } from "@/lib/download";
+import { DownloadError, attachmentFilename, contentDisposition, downloadResponse, openAllowedDownload, probeContentLength, safeRangeHeader } from "@/lib/download";
 import { CLIP_SOURCES, parseClipBBox } from "@/lib/downloads";
 import { supportsNdvi } from "@/lib/ndvi";
 import { renderNdviDownload } from "@/lib/server/ndvi";
@@ -11,7 +9,6 @@ import { hlsExtrasFromParams, isHlsReflectanceAsset } from "@/lib/hls";
 import { clipCog } from "@/lib/server/clip-cog";
 import { clipLandsatArea, clipReflectance, clipSentinel1Area } from "@/lib/server/clip-area";
 import { renderHls } from "@/lib/server/hls-scene";
-import { offerSentinel1Scene } from "@/lib/server/sentinel1-scene";
 import { allow, clientKey, jsonError } from "@/lib/server/runtime";
 import { resolveDownloadTarget } from "@/lib/server/search";
 import { isCatalogId, isSafeAssetName, isSafeItemId, safeUpstreamError } from "@/lib/urls";
@@ -22,8 +19,7 @@ export async function handleAssetDownload(request: Request): Promise<Response> {
   const item = url.searchParams.get("item") ?? "";
   const asset = url.searchParams.get("asset") ?? "";
   const clip = url.searchParams.get("clip") === "1";
-  const statusPoll = request.method === "HEAD" && source === "sentinel-1" && !clip;
-  if (!allow(statusPoll ? `s1-status:${clientKey(request)}` : `download:${clientKey(request)}`, statusPoll ? 120 : 40, 60_000)) {
+  if (!allow(`download:${clientKey(request)}`, 40, 60_000)) {
     return jsonError("Too many download links. Wait a moment and try again.", 429);
   }
   if (!isCatalogId(source) || !isSafeItemId(item) || !isSafeAssetName(asset)) {
@@ -36,46 +32,17 @@ export async function handleAssetDownload(request: Request): Promise<Response> {
       if (!supportsNdvi(source)) return jsonError("That download is not available.", 502);
       const bytes = await renderNdviDownload(source, item, clip ? bbox : null, request.signal);
       const filename = `${item.replace(/[^\w.-]+/g, "_")}-ndvi.tif`;
-      return new Response(Buffer.from(bytes), {
-        headers: {
-          "Content-Type": "image/tiff",
-          "Content-Disposition": contentDisposition(filename),
-          "Cache-Control": "private, max-age=300",
-          "X-Content-Type-Options": "nosniff",
-        },
-      });
+      return fileResponse(Buffer.from(bytes), filename, request.method);
     }
+    if (source === "sentinel-1" && !clip) return jsonError("That download is not available.", 502);
     if (source === "hls") {
       const part = url.searchParams.get("part");
       const assetKey = asset.toLowerCase();
       const product = part === "fmask" || assetKey === "fmask" ? "fmask" : part === "thermal" ? "thermal" : clip || isHlsReflectanceAsset(asset) ? "stack" : null;
       if (product) {
         const rendered = await renderHls(item, clip ? bbox : null, hlsExtrasFromParams(url.searchParams), product, request.signal);
-        return new Response(new Uint8Array(rendered.bytes), {
-          headers: {
-            "Content-Type": "image/tiff",
-            "Content-Disposition": contentDisposition(rendered.filename),
-            "Cache-Control": "private, max-age=300",
-            "X-Content-Type-Options": "nosniff",
-          },
-        });
+        return fileResponse(new Uint8Array(rendered.bytes), rendered.filename, request.method);
       }
-    }
-    if (source === "sentinel-1" && !clip) {
-      const offer = await offerSentinel1Scene(item);
-      if (offer.status === "building") {
-        return new Response(null, { status: 202, headers: { "Retry-After": "2", "Cache-Control": "no-store" } });
-      }
-      if (offer.status === "error") return jsonError(offer.message, 502);
-      const headers = {
-        "Content-Type": "image/tiff",
-        "Content-Disposition": contentDisposition(offer.file.filename),
-        "Content-Length": String(offer.file.bytes),
-        "Cache-Control": "private, max-age=300",
-        "X-Content-Type-Options": "nosniff",
-      };
-      if (request.method === "HEAD") return new Response(null, { status: 200, headers });
-      return new Response(Readable.toWeb(createReadStream(offer.file.path)) as ReadableStream<Uint8Array>, { headers });
     }
     const href = await resolveDownloadTarget(source, item, asset, request.signal);
     if (clip && bbox) {
@@ -91,11 +58,20 @@ export async function handleAssetDownload(request: Request): Promise<Response> {
                 ? await clipSentinel1Area(item, bbox, request.signal)
                 : await clipCog(href, bbox, request.signal);
       const filename = attachmentFilename(item, href, "image/tiff").replace(/(\.[^.]+)?$/, "-area.tif");
-      return new Response(buffer, {
+      return fileResponse(new Uint8Array(buffer), filename, request.method);
+    }
+    if (request.method === "HEAD") {
+      const length = await probeContentLength(href, request.signal);
+      if (length == null) return jsonError("The provider did not return the file.", 502);
+      return new Response(null, {
+        status: 200,
         headers: {
-          "Content-Type": "image/tiff",
-          "Content-Disposition": contentDisposition(filename),
-          "Cache-Control": "private, max-age=300",
+          "Content-Type": "application/octet-stream",
+          "Content-Disposition": contentDisposition(attachmentFilename(item, href, null)),
+          "Content-Length": String(length),
+          // App routes drop Content-Length. The same size is repeated where clients can read it.
+          "x-nadir-bytes": String(length),
+          "Cache-Control": "private, no-store",
           "X-Content-Type-Options": "nosniff",
         },
       });
@@ -107,4 +83,17 @@ export async function handleAssetDownload(request: Request): Promise<Response> {
     const message = error instanceof AreaError || error instanceof DownloadError ? error.message : safeUpstreamError(error);
     return jsonError(message, status);
   }
+}
+
+function fileResponse(bytes: Uint8Array, filename: string, method: string): Response {
+  const headers = new Headers({
+    "Content-Type": "image/tiff",
+    "Content-Disposition": contentDisposition(filename),
+    "Content-Length": String(bytes.byteLength),
+    "x-nadir-bytes": String(bytes.byteLength),
+    "Cache-Control": "private, max-age=300",
+    "X-Content-Type-Options": "nosniff",
+  });
+  if (method === "HEAD") return new Response(null, { status: 200, headers });
+  return new Response(Buffer.from(bytes), { status: 200, headers });
 }

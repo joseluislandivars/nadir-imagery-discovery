@@ -8,7 +8,7 @@ import { AreaError, areaKm2, geometriesIntersect, geometryBBox, geometryContains
 import { eventToResult, eventsOverlapping, type MaxarEvent } from "@/lib/maxar";
 import { oamOriginalHref, oamRecordFromPayload, oamToResult, type OamRecord } from "@/lib/oam";
 import { planetaryCollection, stacItemToResult, type StacAsset, type StacFeature, type StacSourceProfile } from "@/lib/stac";
-import { capNote, cursorFromPage, sortDirection } from "@/lib/search-page";
+import { PAGE_SIZE, capNote, cursorFromPage, sortDirection, type PageCursor } from "@/lib/search-page";
 import type { AreaGeometry, BBox, ImageryResult, SearchRequest, SearchResponse, SourceStatus } from "@/lib/types";
 import { planetaryTileUrl, sentinel1FalseColorUrl, sentinel1PreviewUrl, sentinelCogTileUrl } from "@/lib/tiles";
 import { rtcStretch } from "@/lib/server/radar-stretch";
@@ -17,6 +17,7 @@ import { HLS_UPSCALE_ASSETS, LANDSAT_UPSCALE_ASSETS, SEN2_UPSCALE_ASSETS } from 
 import { isSafeItemId, resolvePublicHref } from "@/lib/urls";
 import { cachedItem, fetchJson, rememberItem, signPlanetaryComputer, signPlanetaryComputerMany, withUpstream } from "@/lib/server/runtime";
 import { sclCloudForHref } from "@/lib/server/scl-cloud";
+import { orderedResults } from "@/lib/view-results";
 
 const EARTH_SEARCH = "https://earth-search.aws.element84.com/v1/search";
 const PLANETARY_COMPUTER = "https://planetarycomputer.microsoft.com/api/stac/v1/search";
@@ -352,18 +353,40 @@ async function searchSource(
   const profile = PROFILES[id];
   const endpoint = ENDPOINTS[id];
   if (!profile || !endpoint) throw new Error("Unknown catalog.");
-  const page = await stacSearch(endpoint, stacBody(profile, request), signal);
-  for (const feature of page.features ?? []) rememberItem(`${id}:${feature.id}`, feature);
-  let results = (page.features ?? [])
-    .map((feature) => stacItemToResult(profile, feature))
-    .filter((result): result is ImageryResult => result != null);
-  if (id === "sentinel-2") results = await applySentinelAoiCloud(results, request, signal);
-  if (request.cloudCoverMax != null) {
-    results = results.filter((result) => passesCloud(result, request.cloudCoverMax as number, null, result.areaCloudCover));
+  let body = stacBody(profile, request);
+  let results: ImageryResult[] = [];
+  let page: StacPage | null = null;
+  let requestedPage = request.page ?? 1;
+  let cursor: PageCursor = { token: null, page: null };
+  let seenCursor = "";
+  for (let guard = 0; results.length < PAGE_SIZE && guard < 4; guard += 1) {
+    page = await stacSearch(endpoint, body, signal);
+    for (const feature of page.features ?? []) rememberItem(`${id}:${feature.id}`, feature);
+    const received = page.features?.length ?? 0;
+    let batch = (page.features ?? [])
+      .map((feature) => stacItemToResult(profile, feature))
+      .filter((result): result is ImageryResult => result != null);
+    if (id === "sentinel-2") batch = await applySentinelAoiCloud(batch, request, signal);
+    if (request.cloudCoverMax != null) {
+      batch = batch.filter((result) => passesCloud(result, request.cloudCoverMax as number, null, result.areaCloudCover));
+    }
+    const seen = new Set(results.map((result) => result.id));
+    for (const result of batch) {
+      if (!seen.has(result.id)) results.push(result);
+    }
+    const matchedNow = typeof page.numberMatched === "number" ? page.numberMatched : null;
+    cursor = cursorFromPage(page.links, received, matchedNow, requestedPage);
+    const marker = `${cursor.token ?? ""}|${cursor.page ?? ""}`;
+    const continues = (cursor.token != null || cursor.page != null) && marker !== seenCursor && received > 0;
+    if (results.length >= PAGE_SIZE || !continues) break;
+    seenCursor = marker;
+    requestedPage = cursor.page ?? requestedPage + 1;
+    const next = nextSearchBody(body, cursor);
+    if (!next) break;
+    body = next;
   }
-  const matched = typeof page.numberMatched === "number" ? page.numberMatched : null;
-  const requestedPage = request.page ?? 1;
-  const cursor = cursorFromPage(page.links, results.length, matched, requestedPage);
+  results = orderedResults(results, request.sort ?? "newest");
+  const matched = page && typeof page.numberMatched === "number" ? page.numberMatched : null;
   const more = cursor.token != null || cursor.page != null;
   return {
     results,
@@ -372,12 +395,27 @@ async function searchSource(
       status: "ok",
       matched,
       returned: results.length,
-      more,
+      more: more && (matched == null || results.length < matched),
       token: cursor.token,
       nextPage: cursor.page,
       message: matched != null && matched > results.length ? capNote(results.length, matched) : null,
     },
   };
+}
+
+function nextSearchBody(body: Record<string, unknown>, cursor: PageCursor): Record<string, unknown> | null {
+  const next: Record<string, unknown> = { ...body };
+  if (cursor.token) {
+    next.token = cursor.token;
+    delete next.page;
+    return next;
+  }
+  if (cursor.page) {
+    next.page = cursor.page;
+    delete next.token;
+    return next;
+  }
+  return null;
 }
 
 async function applySentinelAoiCloud(results: ImageryResult[], request: SearchRequest, signal?: AbortSignal): Promise<ImageryResult[]> {
@@ -393,7 +431,7 @@ async function applySentinelAoiCloud(results: ImageryResult[], request: SearchRe
       out[index] = cloud == null ? result : { ...result, areaCloudCover: cloud };
     }
   };
-  await Promise.all(Array.from({ length: Math.min(6, results.length) }, () => worker()));
+  await Promise.all(Array.from({ length: Math.min(8, results.length) }, () => worker()));
   return out.filter((result): result is ImageryResult => result != null);
 }
 
@@ -428,8 +466,13 @@ async function stacSearch(endpoint: string, body: Record<string, unknown>, signa
     if (signal?.aborted) throw error;
     const fallback: Record<string, unknown> = { ...body, bbox: geometryBBox(body.intersects as AreaGeometry) };
     delete fallback.intersects;
-    delete fallback.sortby;
-    return postStac(endpoint, fallback, signal);
+    try {
+      return await postStac(endpoint, fallback, signal);
+    } catch (second) {
+      if (signal?.aborted) throw second;
+      delete fallback.sortby;
+      return postStac(endpoint, fallback, signal);
+    }
   }
 }
 

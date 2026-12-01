@@ -20,10 +20,10 @@ export async function downloadScenes(hrefs: string[]): Promise<void> {
   const files: { name: string; bytes: ArrayBuffer }[] = [];
   for (const href of list) {
     const response = await fetch(href, { cache: "no-store" });
-    if (!response.ok) continue;
+    if (!response.ok) throw new Error(await downloadError(response));
     files.push({ name: fileName(response, files.length), bytes: await response.arrayBuffer() });
   }
-  if (files.length === 0) return;
+  if (files.length === 0) throw new Error("That download is not available.");
   if (files.length === 1 && files[0]) {
     saveBlob(new Blob([files[0].bytes]), files[0].name);
     return;
@@ -34,15 +34,40 @@ export async function downloadScenes(hrefs: string[]): Promise<void> {
   saveBlob(await zip.generateAsync({ type: "blob" }), "nadir-scenes.zip");
 }
 
-async function contentLength(href: string): Promise<number | null> {
+const KNOWN_DOWNLOAD_ERRORS = new Set([
+  "That download is not available.",
+  "That download is not valid.",
+  "The provider did not return the file.",
+  "Too many download links. Wait a moment and try again.",
+]);
+
+async function contentLength(href: string): Promise<number> {
+  let response: Response;
   try {
-    const response = await fetch(href, { method: "HEAD", cache: "no-store" });
-    if (!response.ok) return null;
-    const length = Number(response.headers.get("content-length"));
-    return Number.isFinite(length) && length >= 0 ? length : null;
+    response = await fetch(href, { method: "HEAD", cache: "no-store" });
   } catch {
-    return null;
+    throw new Error("That download is not available.");
   }
+  if (!response.ok) throw new Error(await downloadError(response));
+  const length = responseLength(response.headers);
+  if (length == null) throw new Error("That download is not available.");
+  return length;
+}
+
+function responseLength(headers: Headers): number | null {
+  const raw = headers.get("content-length") ?? headers.get("x-nadir-bytes");
+  const length = Number(raw);
+  return Number.isFinite(length) && length >= 0 ? length : null;
+}
+
+async function downloadError(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as { error?: unknown };
+    if (typeof body.error === "string" && KNOWN_DOWNLOAD_ERRORS.has(body.error)) return body.error;
+  } catch {
+    // A HEAD response often has no body.
+  }
+  return "That download is not available.";
 }
 
 function fileName(response: Response, index: number): string {
