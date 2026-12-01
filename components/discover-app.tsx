@@ -791,6 +791,7 @@ export function DiscoverApp() {
           opacity={opacity}
           drawMode={drawMode}
           sheetOpen={panelOpen}
+          pillOpen={!panelOpen && results.length > 0}
           onDraw={(next) => {
             try {
               setAoiHeld(true);

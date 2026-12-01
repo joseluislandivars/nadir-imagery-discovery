@@ -46,6 +46,7 @@ export const MapCanvas = forwardRef<MapHandle, {
   opacity: number;
   drawMode: boolean;
   sheetOpen: boolean;
+  pillOpen: boolean;
   showAoi: boolean;
   onHideAoi: () => void;
   measureActive: boolean;
@@ -73,6 +74,7 @@ export const MapCanvas = forwardRef<MapHandle, {
     opacity,
     drawMode,
     sheetOpen,
+    pillOpen,
     showAoi,
     onHideAoi,
     measureActive,
@@ -507,7 +509,7 @@ function syncOverlays(map: maplibregl.Map | null) {
   }
 
   return (
-    <div className="map-root" data-sheet={sheetOpen ? "open" : "closed"} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}>
+    <div className="map-root" data-sheet={sheetOpen ? "open" : "closed"} data-pill={pillOpen ? "open" : "closed"} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}>
       <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />
       <div
         ref={compareHostRef}

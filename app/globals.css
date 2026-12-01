@@ -103,6 +103,21 @@ summary:focus-visible,
   left: var(--safe-left);
 }
 
+.map-root[data-pill="open"] .maplibregl-ctrl-bottom-left {
+  right: calc(9.5rem + var(--safe-right));
+}
+
+.map-root[data-pill="open"] .maplibregl-ctrl-bottom-left .maplibregl-ctrl {
+  float: none;
+  clear: left;
+  max-width: calc(100vw - 11rem - var(--safe-left) - var(--safe-right));
+}
+
+.map-root[data-pill="open"] .maplibregl-ctrl-attrib {
+  max-width: calc(100vw - 11rem - var(--safe-left) - var(--safe-right));
+  overflow: hidden;
+}
+
 .map-root[data-sheet="open"] .maplibregl-ctrl-bottom-left {
   display: none;
 }
