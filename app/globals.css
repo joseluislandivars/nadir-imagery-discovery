@@ -257,6 +257,12 @@ summary:focus-visible,
   overflow-x: hidden;
 }
 
+.results-sheet input,
+.results-sheet select {
+  min-width: 0;
+  max-width: 100%;
+}
+
 @media (min-width: 768px) {
   .scene-card {
     bottom: 1.5rem;
