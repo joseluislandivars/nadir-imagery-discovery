@@ -232,17 +232,6 @@ summary:focus-visible,
   padding: 0;
 }
 
-.aoi-swipe {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 16px;
-  margin-left: -8px;
-  cursor: ew-resize;
-  touch-action: none;
-  background: linear-gradient(to right, transparent 7px, #ffffff 7px, #ffffff 9px, transparent 9px);
-}
-
 .measure-readout {
   pointer-events: none;
 }

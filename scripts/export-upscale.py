@@ -2,8 +2,7 @@
 
 SEN2SRLite is the 10-band pipeline (RGB+NIR and red-edge/SWIR) from
 https://huggingface.co/tacofoundation/SEN2SR (CC0). Satlas is esrgan_1S2 from
-https://github.com/allenai/satlas-super-resolution (Apache-2.0). Real-ESRGAN is
-downloaded at runtime and is not produced here.
+https://github.com/allenai/satlas-super-resolution (Apache-2.0).
 
 Usage: python3 scripts/export-upscale.py [output-dir]
 """

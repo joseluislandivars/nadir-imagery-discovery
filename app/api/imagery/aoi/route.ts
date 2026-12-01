@@ -1,4 +1,4 @@
-import { NDVI_SOURCES } from "@/lib/analysis";
+import { AOI_CLEAR_SOURCES } from "@/lib/analysis";
 import { bandPlan } from "@/lib/bands";
 import { validateAndCleanGeometry } from "@/lib/geo";
 import { sampleAoi } from "@/lib/server/aoi-sample";
@@ -19,26 +19,18 @@ export async function POST(request: Request) {
   const record = body as { source?: unknown; item?: unknown; geometry?: unknown };
   const source = typeof record.source === "string" ? record.source : "";
   const item = typeof record.item === "string" ? record.item : "";
-  if (!isCatalogId(source) || !isSafeItemId(item) || !NDVI_SOURCES.has(source)) {
-    return Response.json({ clear: null, ndvi: null });
+  if (!isCatalogId(source) || !isSafeItemId(item) || !AOI_CLEAR_SOURCES.has(source)) {
+    return Response.json({ clear: null });
   }
   try {
     const geometry = validateAndCleanGeometry(record.geometry);
     const feature = await sceneFeature(source, item, request.signal);
     const plan = bandPlan(source, feature?.assets);
-    if (!plan) return Response.json({ clear: null, ndvi: null });
-    const [maskHref, redHref, nirHref] = await Promise.all([
-      readableAsset(source, plan.maskHref ?? undefined, request.signal),
-      readableAsset(source, plan.redHref ?? undefined, request.signal),
-      readableAsset(source, plan.nirHref ?? undefined, request.signal),
-    ]);
-    const stats = await sampleAoi(
-      geometry,
-      { ...plan, maskHref, redHref, nirHref },
-      request.signal,
-    );
+    if (!plan?.maskHref || !plan.maskKind) return Response.json({ clear: null });
+    const maskHref = await readableAsset(source, plan.maskHref, request.signal);
+    const stats = await sampleAoi(geometry, { maskHref, maskKind: plan.maskKind }, request.signal);
     return Response.json(stats);
   } catch {
-    return Response.json({ clear: null, ndvi: null });
+    return Response.json({ clear: null });
   }
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CATALOGS, SOURCE_HINTS } from "@/lib/catalog";
 import { nextAoiShown, northeastCorner } from "@/lib/aoi-view";
 import { passesCloud } from "@/lib/analysis";
 import { assessDateRange, uploadRejectionClearsOutline } from "@/lib/dates";
@@ -7,9 +8,25 @@ import { cloudSearchCeiling, displayedCloudPercent, formatCloudCover } from "@/l
 import { mappedEventStart, type MaxarEvent } from "@/lib/maxar";
 import { formatUtm, geodesicLengthMeters } from "@/lib/measure";
 import { writeShare } from "@/lib/share";
-import { radarTileUrl } from "@/lib/tiles";
+import { areaDownloadHref, parseClipBBox } from "@/lib/downloads";
+import { dBPercentileRescale, radarTileUrl, sceneFitZoom } from "@/lib/tiles";
 import { withinCloudLimit } from "@/lib/view-results";
 import type { ImageryResult } from "@/lib/types";
+
+describe("source hints", () => {
+  it("keeps one short line for every searchable catalog", () => {
+    for (const catalog of CATALOGS.filter((item) => item.searchable)) {
+      const hint = SOURCE_HINTS[catalog.id];
+      expect(hint, catalog.id).toBeTruthy();
+      const words = hint.replace(/[.,~]/g, "").split(/\s+/).filter(Boolean);
+      expect(words.length, hint).toBeLessThanOrEqual(10);
+      expect(words.length, hint).toBeGreaterThan(2);
+    }
+    expect(SOURCE_HINTS["sentinel-1"]).toContain("20 m");
+    expect(SOURCE_HINTS["sentinel-2"]).toContain("5-day");
+    expect(SOURCE_HINTS.landsat).toContain("1982");
+  });
+});
 
 describe("area outline visibility", () => {
   it("hides without forgetting the search, and shows again without moving the map", () => {
@@ -92,6 +109,26 @@ describe("maxar and radar overlays", () => {
     expect(url).toContain("expression=10*log10");
     expect(url).toContain("b1*b1");
     expect(url).toContain("rescale=26%2C52");
+    expect(dBPercentileRescale({ b1: { percentile_2: 12.2, percentile_98: 31.8 } })).toBe("12.2,31.8");
+    expect(dBPercentileRescale({})).toBe("26,52");
+  });
+
+  it("zooms a small scene past the search zoom and keeps a wide tile near its native zoom", () => {
+    const tiny = sceneFitZoom([-97.0002, 30.0001, -96.9997, 30.0004], 0.1, 30);
+    expect(tiny).toBeGreaterThan(14);
+    const wide = sceneFitZoom([-98, 29, -96, 31], 10, 30);
+    expect(wide).toBeLessThanOrEqual(16);
+  });
+});
+
+describe("area downloads", () => {
+  it("clips a proxied scene and leaves a direct file as a single download", () => {
+    const href = areaDownloadHref("/api/download?source=sentinel-2&item=S2A&asset=visual", [-97.1, 30.2, -97, 30.3]);
+    expect(href).toContain("clip=1");
+    expect(href).toContain("bbox=-97.10000%2C30.20000%2C-97.00000%2C30.30000");
+    expect(areaDownloadHref("https://example.com/scene.tif", [-97, 30, -96, 31])).toBeNull();
+    expect(parseClipBBox("-97.1,30.2,-97,30.3")).toEqual([-97.1, 30.2, -97, 30.3]);
+    expect(parseClipBBox("0,1,0,2")).toBeNull();
   });
 });
 

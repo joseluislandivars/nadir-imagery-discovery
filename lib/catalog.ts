@@ -342,6 +342,18 @@ export const CATALOG_BY_ID = Object.fromEntries(CATALOGS.map((catalog) => [catal
 
 export const SEARCHABLE_IDS = CATALOGS.filter((catalog) => catalog.searchable).map((catalog) => catalog.id);
 
+/** One line beside the source name. Sentinel-1 is the GRD resolution, about 20 m, not the 10 m pixel spacing. */
+export const SOURCE_HINTS: Record<string, string> = {
+  "copernicus-dem": "30 m global elevation model.",
+  hls: "Harmonized Landsat-Sentinel, 30 m, 2-3 day revisit.",
+  landsat: "30 m multispectral, NASA/USGS, since 1982.",
+  "maxar-open": "Sub-meter imagery released for disaster events.",
+  naip: "~0.6-1 m US aerial imagery, USDA.",
+  aerial: "Community-shared drone and aerial imagery.",
+  "sentinel-1": "C-band radar, sees through clouds, 20 m.",
+  "sentinel-2": "10 m multispectral, ESA, 5-day revisit.",
+};
+
 export const HANDOFF_IDS = CATALOGS.filter((catalog) => catalog.role !== "search").map((catalog) => catalog.id);
 
 export function catalogColor(id: string): string {

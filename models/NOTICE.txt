@@ -5,8 +5,3 @@ Weights: https://huggingface.co/tacofoundation/SEN2SR
 Satlas Super-Resolution esrgan_1S2 is Apache-2.0, Allen Institute for AI.
 https://github.com/allenai/satlas-super-resolution
 The ONNX file stores those weights in float16 and casts them back to float32 to run.
-
-Real-ESRGAN x4plus is not stored in this directory. Nadir downloads the
-Qualcomm AI Hub ONNX export when that model is used. BSD-3, xinntao.
-https://github.com/xinntao/Real-ESRGAN
-https://aihub.qualcomm.com/models/real_esrgan_x4plus

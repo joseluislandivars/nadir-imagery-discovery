@@ -7,7 +7,7 @@ export const UPSCALE_MAX_EDGE = 192;
 export type UpscaleNormalize = "unit" | "landsat" | "byte";
 
 export type UpscaleModel = {
-  id: "sen2sr" | "satlas" | "real-esrgan";
+  id: "sen2sr" | "satlas";
   name: string;
   version: string;
   creditUrl: string;
@@ -47,15 +47,6 @@ const SATLAS: UpscaleModel = {
   normalize: "unit",
 };
 
-const REAL_ESRGAN: UpscaleModel = {
-  id: "real-esrgan",
-  name: "Real-ESRGAN x4plus",
-  version: "qai-hub v0.67.0",
-  creditUrl: "https://github.com/xinntao/Real-ESRGAN",
-  bands: ["red", "green", "blue"],
-  normalize: "byte",
-};
-
 /** Sentinel-2 order expected by SEN2SRLite: B02 through B12, including red edge and SWIR. */
 export const SEN2_UPSCALE_ASSETS = ["blue", "green", "red", "rededge1", "rededge2", "rededge3", "nir", "nir08", "swir16", "swir22"] as const;
 export const HLS_UPSCALE_ASSETS = ["B04", "B03", "B02"] as const;
@@ -65,8 +56,16 @@ export function upscaleModelFor(sourceId: string): UpscaleModel | null {
   if (sourceId === "sentinel-2") return SEN2SR;
   if (sourceId === "hls") return SATLAS;
   if (sourceId === "landsat") return { ...SATLAS, normalize: "landsat" };
-  if (sourceId === "aerial" || sourceId === "maxar-open") return REAL_ESRGAN;
   return null;
+}
+
+export function upscaleBandNames(model: UpscaleModel): string[] {
+  if (model.id === "sen2sr") return ["B2", "B3", "B4", "B5", "B6", "B7", "B8", "B8A", "B11", "B12"];
+  return ["R", "G", "B"];
+}
+
+export function upscaleDescription(model: UpscaleModel, source: string): string {
+  return `model=${model.name};version=${model.version};scale=${UPSCALE_SCALE};source=${source};bands=${upscaleBandNames(model).join(",")}`;
 }
 
 export function upscaleCitation(model: UpscaleModel): string {
@@ -247,6 +246,18 @@ export function blendUpscale(
     }
   }
   return acc;
+}
+
+/** A finished upscale is saved only when its request is still the active one. */
+export function upscaleRequestOpen(active: AbortSignal | null, request: AbortSignal): boolean {
+  return active === request && !request.aborted;
+}
+
+export function clampReflectanceFloor(samples: Float32Array): void {
+  for (let index = 0; index < samples.length; index += 1) {
+    const value = samples[index] ?? 0;
+    if (value < 0) samples[index] = 0;
+  }
 }
 
 export function scaleSamples(bands: Float32Array[], mode: UpscaleNormalize): void {

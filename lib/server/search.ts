@@ -8,6 +8,7 @@ import { oamOriginalHref, oamRecordFromPayload, oamToResult, type OamRecord } fr
 import { planetaryCollection, sentinel1Resolution, stacItemToResult, type StacAsset, type StacFeature, type StacSourceProfile } from "@/lib/stac";
 import type { AreaGeometry, ImageryResult, SearchRequest, SearchResponse, SourceStatus } from "@/lib/types";
 import { planetaryTileUrl, radarPreviewUrl, radarTileUrl, sentinelCogTileUrl } from "@/lib/tiles";
+import { radarSceneRescale } from "@/lib/server/radar-stretch";
 import { HLS_UPSCALE_ASSETS, LANDSAT_UPSCALE_ASSETS, SEN2_UPSCALE_ASSETS } from "@/lib/upscale";
 import { cloudSearchCeiling } from "@/lib/format";
 import { isSafeItemId, resolvePublicHref } from "@/lib/urls";
@@ -246,7 +247,7 @@ export async function tileUpstream(
   if (source === "copernicus-dem" && item && isSafeItemId(item)) return demTileUrl(item, z, x, y);
   if (source === "sentinel-1" && item && isSafeItemId(item)) {
     const href = await sentinel1Measurement(item, signal);
-    return radarTileUrl(href, z, x, y);
+    return radarTileUrl(href, z, x, y, await radarSceneRescale(href, signal));
   }
   if (source === "maxar-open" && item && isSafeItemId(item)) {
     const href = await maxarVisualHref(item, signal);
@@ -480,7 +481,8 @@ async function sentinel1Measurement(item: string, signal?: AbortSignal): Promise
 
 async function sentinel1Preview(item: string, signal?: AbortSignal): Promise<string> {
   if (!isSafeItemId(item)) throw new AreaError("That scene id is not valid.");
-  return radarPreviewUrl(await sentinel1Measurement(item, signal));
+  const href = await sentinel1Measurement(item, signal);
+  return radarPreviewUrl(href, await radarSceneRescale(href, signal));
 }
 
 async function maxarPreview(item: string, signal?: AbortSignal): Promise<string> {

@@ -1,19 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ExternalLink, Star, X } from "lucide-react";
-import { CATALOGS, CATALOG_BY_ID, catalogColor } from "@/lib/catalog";
+import { ChevronLeft, ExternalLink, Info, Star, X } from "lucide-react";
+import { CATALOGS, CATALOG_BY_ID, SOURCE_HINTS, catalogColor } from "@/lib/catalog";
 import { favoriteHeading } from "@/lib/favorites";
 import { cn } from "@/lib/cn";
 import { formatAreaKm2 } from "@/lib/format";
 import { areaKm2 } from "@/lib/geo";
 import { buildCommercialCards } from "@/lib/commercial";
 import { sceneAccountLink } from "@/lib/portals";
-import { CLOUD_FREE_SOURCES, NDVI_SOURCES } from "@/lib/analysis";
+import { CLOUD_FREE_SOURCES } from "@/lib/analysis";
 import { upscaleModelFor } from "@/lib/upscale";
 import { visibleScenes, withinCloudLimit } from "@/lib/view-results";
 import type { AccessFilter, AreaGeometry, Favorite, ImageryResult, ResultSort, SourceStatus } from "@/lib/types";
 import { Slider } from "@/components/ui/slider";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 export function ResultsPanel({
   mode,
@@ -50,12 +51,8 @@ export function ResultsPanel({
   onOpenSources,
   areaSaved,
   clearById,
-  ndviById,
-  ndviOn,
-  onToggleNdvi,
-  compareArmed,
-  onCompare,
-  onChartSelect,
+  upscalingId,
+  onUpscale,
 }: {
   mode: "results" | "favorites";
   status: "idle" | "loading" | "ready" | "error";
@@ -91,12 +88,8 @@ export function ResultsPanel({
   onOpenSources: () => void;
   areaSaved: boolean;
   clearById: Record<string, number | null | undefined>;
-  ndviById: Record<string, number | null | undefined>;
-  ndviOn: boolean;
-  onToggleNdvi: () => void;
-  compareArmed: boolean;
-  onCompare: () => void;
-  onChartSelect: (id: string) => void;
+  upscalingId: string | null;
+  onUpscale: (result: ImageryResult) => void;
 }) {
   const handoffs = buildCommercialCards({ center, zoom, geometry, from: dates.from, to: dates.to });
   const selectedCandidate =
@@ -105,13 +98,6 @@ export function ResultsPanel({
     null;
   const selected = selectedCandidate && withinCloudLimit(selectedCandidate, cloud, clearById[selectedCandidate.id]) ? selectedCandidate : null;
   const scenes = visibleScenes(results, access, sourceFocus, sort, cloud, clearById);
-  const ndviPoints = geometry
-    ? scenes
-        .filter((result) => NDVI_SOURCES.has(result.sourceId) && ndviById[result.id] != null)
-        .map((result) => ({ id: result.id, at: result.acquiredAt ? Date.parse(result.acquiredAt) : 0, ndvi: ndviById[result.id] as number }))
-        .filter((point) => Number.isFinite(point.at) && Number.isFinite(point.ndvi))
-        .sort((a, b) => a.at - b.at)
-    : [];
   const cloudOff = CLOUD_FREE_SOURCES.has(sourceFocus ?? "");
   const [draftDates, setDraftDates] = useState(dates);
   const dateTimer = useRef<number | null>(null);
@@ -165,11 +151,8 @@ export function ResultsPanel({
             result={selected}
             saved={favorites.some((favorite) => favorite.result?.id === selected.id)}
             clear={clearById[selected.id]}
-            ndviOn={ndviOn}
-            compareArmed={compareArmed}
-            geometry={geometry}
-            onToggleNdvi={onToggleNdvi}
-            onCompare={onCompare}
+            upscaling={upscalingId === selected.id}
+            onUpscale={() => onUpscale(selected)}
             onSave={() => onSaveResult(selected)}
           />
         ) : (
@@ -204,7 +187,7 @@ export function ResultsPanel({
                 <input type="date" value={draftDates.to} min={draftDates.from} onChange={(event) => { if (event.target.value) editDates({ ...draftDates, to: event.target.value }); }} className="mt-1 h-11 w-full rounded-xl border border-black/10 bg-white px-2 text-sm text-ink" />
               </label>
             </div>
-            <label className={cn("mt-3 block text-xs text-muted", cloudOff && "pointer-events-none opacity-40")}>
+            <label className={cn("mt-3 block text-xs tabular-nums text-muted", cloudOff && "pointer-events-none opacity-40")}>
               Cloud cover up to {cloud}%
               <Slider
                 thumbLabel="Maximum cloud cover"
@@ -218,7 +201,6 @@ export function ResultsPanel({
                 className="mt-2"
               />
             </label>
-            {ndviPoints.length > 0 ? <NdviChart points={ndviPoints} onSelect={onChartSelect} /> : null}
             <div className="mt-3 flex flex-wrap items-end gap-2">
               <label className="min-w-0 flex-1 text-xs text-muted">
                 Sort
@@ -245,7 +227,7 @@ export function ResultsPanel({
                   Show footprints
                 </button>
               </div>
-              <div className="grid gap-1">
+              <div className="grid">
                 {CATALOGS.filter((catalog) => catalog.searchable).map((catalog) => {
                   const statusRow = sources.find((source) => source.id === catalog.id);
                   const count = scenes.filter((result) => result.sourceId === catalog.id).length;
@@ -253,28 +235,29 @@ export function ResultsPanel({
                   return (
                     <div
                       key={catalog.id}
-                      className={cn("flex items-center gap-2 rounded-xl px-2 py-1.5", sourceFocus === catalog.id && "bg-black/5")}
+                      className={cn("flex h-10 items-center rounded-lg pr-0.5 pl-2 md:h-[34px]", sourceFocus === catalog.id && "bg-black/5")}
                     >
-                      <button
-                        type="button"
-                        onClick={() => onSourceFocus(sourceFocus === catalog.id ? null : catalog.id)}
-                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                      >
-                        <span className="h-2.5 w-2.5 rounded-full" style={{ background: catalog.color, opacity: enabled ? 1 : 0.3 }} />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[13px] font-medium">{catalog.label}</span>
-                        </span>
-                        <span className="text-xs text-muted">{statusRow?.status === "error" ? "Error" : count}</span>
-                      </button>
+                      <div className="flex h-10 min-w-0 flex-1 items-center md:h-[34px]">
+                        <button
+                          type="button"
+                          onClick={() => onSourceFocus(sourceFocus === catalog.id ? null : catalog.id)}
+                          className="flex h-10 min-w-0 shrink items-center gap-2 overflow-hidden text-left md:h-[34px]"
+                        >
+                          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: catalog.color, opacity: enabled ? 1 : 0.3 }} />
+                          <span className="truncate text-[13px] font-medium leading-none">{catalog.label}</span>
+                        </button>
+                        {SOURCE_HINTS[catalog.id] ? <SourceHint text={SOURCE_HINTS[catalog.id]} /> : null}
+                      </div>
+                      <span className="w-11 shrink-0 text-right text-xs leading-none tabular-nums text-muted">{statusRow?.status === "error" ? "Error" : count}</span>
                       <button
                         type="button"
                         role="checkbox"
                         aria-checked={enabled}
                         aria-label={`Search ${catalog.label}`}
-                        className="grid h-11 w-11 shrink-0 place-items-center"
+                        className="grid h-10 w-10 shrink-0 place-items-center md:h-[34px] md:w-8"
                         onClick={() => onToggleSource(catalog.id)}
                       >
-                        <span className={cn("grid h-4 w-4 place-items-center rounded border text-[10px]", enabled ? "border-blue bg-blue text-white" : "border-black/20")}>{enabled ? "✓" : ""}</span>
+                        <span className={cn("grid h-4 w-4 place-items-center rounded border text-[10px] leading-none", enabled ? "border-blue bg-blue text-white" : "border-black/20")}>{enabled ? "✓" : ""}</span>
                       </button>
                     </div>
                   );
@@ -318,6 +301,60 @@ export function ResultsPanel({
         )}
       </div>
     </aside>
+  );
+}
+
+function SourceHint({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const pinned = useRef(false);
+
+  function closeIfUnpinned() {
+    if (!pinned.current) setOpen(false);
+  }
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) pinned.current = false;
+        setOpen(next);
+      }}
+    >
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={text}
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted md:h-[34px] md:w-7"
+          onMouseEnter={() => setOpen(true)}
+          onMouseLeave={closeIfUnpinned}
+          onFocus={() => setOpen(true)}
+          onBlur={closeIfUnpinned}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (pinned.current) {
+              pinned.current = false;
+              setOpen(false);
+              return;
+            }
+            pinned.current = true;
+            setOpen(true);
+          }}
+        >
+          <Info className="h-3.5 w-3.5" aria-hidden />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        side="bottom"
+        align="start"
+        sideOffset={2}
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => event.preventDefault()}
+        className="z-50 w-max max-w-[16rem] rounded-lg px-2 py-1 text-xs leading-snug text-ink"
+      >
+        {text}
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -368,27 +405,19 @@ function Detail({
   result,
   saved,
   clear,
-  ndviOn,
-  compareArmed,
-  geometry,
-  onToggleNdvi,
-  onCompare,
+  upscaling,
+  onUpscale,
   onSave,
 }: {
   result: ImageryResult;
   saved: boolean;
   clear: number | null | undefined;
-  ndviOn: boolean;
-  compareArmed: boolean;
-  geometry: AreaGeometry | null;
-  onToggleNdvi: () => void;
-  onCompare: () => void;
+  upscaling: boolean;
+  onUpscale: () => void;
   onSave: () => void;
 }) {
   const download = result.assets.find((asset) => asset.role === "full" && (asset.downloadPath || asset.href));
   const upscale = upscaleModelFor(result.sourceId);
-  const [upscalingId, setUpscalingId] = useState<string | null>(null);
-  const upscaling = upscalingId === result.id;
   const account = sceneAccountLink(result);
   const footprint = result.footprint ? formatAreaKm2(areaKm2(result.footprint)) : null;
   const rows: [string, string][] = [
@@ -432,14 +461,6 @@ function Detail({
         <p key={warning} className="mt-2 rounded-xl bg-[#fff8eb] px-3 py-2 text-xs text-[#8a5a00]">{warning}</p>
       ))}
       <div className="mt-3 grid gap-2">
-        {NDVI_SOURCES.has(result.sourceId) ? (
-          <button type="button" aria-pressed={ndviOn} onClick={onToggleNdvi} className={cn("inline-flex h-10 items-center justify-center rounded-full border border-black/10 text-sm font-medium", ndviOn && "border-blue text-blue")}>
-            NDVI
-          </button>
-        ) : null}
-        <button type="button" aria-pressed={compareArmed} onClick={onCompare} className={cn("inline-flex h-10 items-center justify-center rounded-full border border-black/10 text-sm font-medium", compareArmed && "border-blue text-blue")}>
-          Compare
-        </button>
         {upscale ? (
           <div className="grid gap-1">
             <button
@@ -448,26 +469,7 @@ function Detail({
               aria-busy={upscaling}
               onClick={() => {
                 if (upscaling) return;
-                const sceneId = result.id;
-                setUpscalingId(sceneId);
-                void fetch("/api/imagery/upscale", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ source: result.sourceId, item: result.itemId, geometry }),
-                })
-                  .then(async (response) => {
-                    if (!response.ok) return;
-                    const blob = await response.blob();
-                    const url = URL.createObjectURL(blob);
-                    const link = document.createElement("a");
-                    const match = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "");
-                    link.href = url;
-                    link.download = match?.[1] || "scene-x4.tif";
-                    link.click();
-                    URL.revokeObjectURL(url);
-                  })
-                  .catch(() => undefined)
-                  .finally(() => setUpscalingId((current) => (current === sceneId ? null : current)));
+                onUpscale();
               }}
               className="inline-flex h-11 items-center justify-center rounded-full border border-black/10 text-sm font-medium disabled:opacity-50"
             >
@@ -489,27 +491,6 @@ function Detail({
           {saved ? "Saved scene" : "Save scene"}
         </button>
       </div>
-    </div>
-  );
-}
-
-function NdviChart({ points, onSelect }: { points: { id: string; at: number; ndvi: number }[]; onSelect: (id: string) => void }) {
-  const width = 320;
-  const height = 96;
-  const min = Math.min(...points.map((point) => point.ndvi), 0);
-  const max = Math.max(...points.map((point) => point.ndvi), 0.1);
-  const xOf = (index: number) => (points.length === 1 ? width / 2 : (index / (points.length - 1)) * (width - 16) + 8);
-  const yOf = (value: number) => height - 12 - ((value - min) / (max - min || 1)) * (height - 24);
-  const line = points.map((point, index) => `${xOf(index)},${yOf(point.ndvi)}`).join(" ");
-  return (
-    <div className="mt-3">
-      <p className="text-xs text-muted">NDVI</p>
-      <svg viewBox={`0 0 ${width} ${height}`} className="mt-1 h-24 w-full">
-        <polyline points={line} fill="none" stroke="#1d1d1f" strokeWidth="1.5" />
-        {points.map((point, index) => (
-          <circle key={point.id} cx={xOf(index)} cy={yOf(point.ndvi)} r="5" fill="#0071e3" className="cursor-pointer" onClick={() => onSelect(point.id)} />
-        ))}
-      </svg>
     </div>
   );
 }
