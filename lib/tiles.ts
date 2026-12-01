@@ -29,5 +29,5 @@ export function fullFileHref(assets: { id: string; role: string; href: string | 
   const files = assets.filter((asset) => asset.role === "full" && (asset.href || asset.downloadPath));
   const preferred = files.find((asset) => asset.id === "visual" || asset.id === "image") ?? files[0];
   if (!preferred) return null;
-  return preferred.href ?? preferred.downloadPath;
+  return preferred.downloadPath ?? preferred.href;
 }

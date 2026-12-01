@@ -17,7 +17,7 @@ import { buildCommercialCards, type PortalView } from "@/lib/commercial";
 import { sceneAccountLink } from "@/lib/portals";
 import { loadFavorites, storeFavorites } from "@/lib/favorites";
 import { parseAreaFile } from "@/lib/files";
-import { defaultDateRange, formatAreaKm2, formatPointLabel } from "@/lib/format";
+import { areaChipLabel, defaultDateRange, formatAreaKm2, formatPointLabel } from "@/lib/format";
 import { AreaError, areaKm2, bboxPolygon, boxAround, centroid, geometryBBox, MAX_AREA_KM2, pointSearchGeometry, validateAndCleanGeometry } from "@/lib/geo";
 import { requestDeviceLocation } from "@/lib/locate";
 import { fullFileHref, nativeMapZoom } from "@/lib/tiles";
@@ -98,6 +98,7 @@ export function DiscoverApp() {
   const [enabledSources, setEnabledSources] = useState<string[]>(SEARCHABLE_IDS);
   const [basemap, setBasemap] = useState<BasemapId>(startup.basemap);
   const [drawMode, setDrawMode] = useState(false);
+  const [searchReset, setSearchReset] = useState(0);
   const [favorites, setFavorites] = useState<Favorite[]>(startup.favorites);
   const [view, setView] = useState<{ center: [number, number]; zoom: number; bounds: BBox }>({
     center: [0, 20],
@@ -242,7 +243,7 @@ export function DiscoverApp() {
           sources: filters.sources,
           ...(searchKindRef.current === "point" && focusPoint.current
             ? { match: "point" as const, point: focusPoint.current }
-            : searchKindRef.current === "polygon"
+            : searchKindRef.current === "polygon" || isTinyArea(nextGeometry)
               ? { match: "polygon" as const }
               : {}),
         }),
@@ -288,12 +289,14 @@ export function DiscoverApp() {
   }
 
   function applyArea(next: AreaGeometry, label: string | null, note: string | null, kind: SearchMatch = "area") {
+    const km2 = areaKm2(next);
+    const searchKind = kind === "area" && km2 > 0 && km2 < 0.01 ? "polygon" : kind;
     mapRef.current?.hideLocation();
-    rememberSearchKind(kind, null);
+    rememberSearchKind(searchKind, null);
     setPlaceLabel(label);
     setNotice(note);
     setDrawMode(false);
-    mapRef.current?.fit(geometryBBox(next));
+    mapRef.current?.fit(geometryBBox(next), km2 < 0.01 ? 19 : km2 < 1 ? 17 : 15);
     void runSearch(next);
   }
 
@@ -302,8 +305,8 @@ export function DiscoverApp() {
       try {
         const geometry = bboxPolygon(place.bbox);
         const km2 = areaKm2(geometry);
-        if (km2 >= 0.01 && km2 <= MAX_AREA_KM2) {
-          applyArea(validateAndCleanGeometry(geometry), place.label, null);
+        if (km2 > 0 && km2 <= MAX_AREA_KM2) {
+          applyArea(validateAndCleanGeometry(geometry), place.label, null, km2 < 0.01 ? "polygon" : "area");
           return;
         }
         applyArea(
@@ -353,6 +356,19 @@ export function DiscoverApp() {
       },
       (message) => toast.error(message, { duration: 14_000 }),
     );
+  }
+
+  function clearSearch() {
+    rememberSearchKind("area", null);
+    setGeometry(null);
+    mapRef.current?.hideLocation();
+    setPlaceLabel(null);
+    setNotice(null);
+    setResults([]);
+    setSelectedId(null);
+    setStatus("idle");
+    setPanelOpen(false);
+    setSearchReset((value) => value + 1);
   }
 
   function searchView() {
@@ -577,7 +593,7 @@ export function DiscoverApp() {
         />
         <div className="pointer-events-none absolute top-3 left-3 z-20 flex w-[min(400px,calc(100vw-1.5rem))] flex-col items-start gap-2">
           <div className="pointer-events-auto w-full">
-            <SearchBar inputRef={searchRef} onPlace={choosePlace} onCoordinate={chooseCoordinate} />
+            <SearchBar inputRef={searchRef} resetKey={searchReset} onPlace={choosePlace} onCoordinate={chooseCoordinate} />
           </div>
           <Toolbar
             basemap={basemap}
@@ -597,33 +613,22 @@ export function DiscoverApp() {
           />
           <button
             type="button"
-            className="glass pointer-events-auto h-9 max-w-full rounded-full px-3 text-sm font-medium"
+            className="glass pointer-events-auto h-9 max-w-full rounded-full px-3 text-sm font-medium leading-none"
             disabled={!drawMode && status === "loading"}
             onClick={drawMode ? () => setDrawMode(false) : searchView}
           >
-            {drawMode ? "Drag a rectangle. Esc cancels." : status === "loading" ? "Searching catalogs…" : viewTooBig ? "Zoom in to search this view" : "Search this area"}
+            {drawMode ? "Drag a rectangle, or click points and click the start to close. Esc cancels." : status === "loading" ? "Searching catalogs…" : viewTooBig ? "Zoom in to search this view" : "Search this area"}
           </button>
           {geometry ? (
-            <div className="glass pointer-events-auto flex max-w-full items-center gap-2 rounded-full px-3 py-1.5 text-xs">
-              <span className="truncate">
-                {searchKind === "point" && placeLabel
-                  ? placeLabel
-                  : `${placeLabel ?? "Search area"} · ${formatAreaKm2(areaKm2(geometry))}`}
+            <div className="glass pointer-events-auto flex max-w-full items-baseline gap-3 rounded-full px-3 py-2 text-sm leading-none">
+              <span className="min-w-0 truncate text-sm leading-none">
+                {areaChipLabel(searchKind, placeLabel, formatAreaKm2(areaKm2(geometry)))}
               </span>
-              <button type="button" className="font-medium text-blue" onClick={saveArea}>{areaSaved ? "Saved" : "Save"}</button>
+              <button type="button" className="shrink-0 bg-transparent p-0 text-sm font-medium leading-none text-blue" onClick={saveArea}>{areaSaved ? "Saved" : "Save"}</button>
               <button
                 type="button"
-                className="text-muted"
-                onClick={() => {
-                  setGeometry(null);
-                  mapRef.current?.hideLocation();
-                  setPlaceLabel(null);
-                  setNotice(null);
-                  setResults([]);
-                  setSelectedId(null);
-                  setStatus("idle");
-                  setPanelOpen(false);
-                }}
+                className="shrink-0 bg-transparent p-0 text-sm leading-none text-muted"
+                onClick={clearSearch}
                 aria-label="Clear area"
               >
                 Clear
@@ -662,20 +667,20 @@ export function DiscoverApp() {
                   <Slider thumbLabel="Opacity" value={[Math.round(opacity * 100)]} min={20} max={100} step={5} onValueChange={(value) => setOpacity((value[0] ?? 60) / 100)} />
                 </label>
               ) : null}
-              <div className="mt-2 flex gap-4">
-                <button type="button" className="text-xs font-medium text-blue" onClick={() => setPreviewHidden((value) => !value)}>
+              <div className="mt-3 grid grid-cols-3 items-baseline text-sm font-medium leading-none">
+                <button type="button" className="justify-self-start bg-transparent p-0 text-sm font-medium leading-none text-blue" onClick={() => setPreviewHidden((value) => !value)}>
                   {previewHidden ? "Show" : "Hide"}
                 </button>
                 {downloadHref ? (
-                  <a className="text-xs font-medium text-blue" href={downloadHref} target="_blank" rel="noreferrer">
+                  <a className="justify-self-center text-sm font-medium leading-none text-blue" href={downloadHref} download>
                     Download
                   </a>
-                ) : null}
+                ) : <span />}
                 {accountLink ? (
-                  <a className="text-xs font-medium text-blue" href={accountLink.href} target="_blank" rel="noreferrer">
+                  <a className="justify-self-end text-sm font-medium leading-none text-blue" href={accountLink.href} target="_blank" rel="noreferrer">
                     {accountLink.label}
                   </a>
-                ) : null}
+                ) : <span />}
               </div>
             </div>
           </div>
@@ -748,6 +753,11 @@ export function DiscoverApp() {
       </main>
     </TooltipProvider>
   );
+}
+
+function isTinyArea(geometry: AreaGeometry): boolean {
+  const km2 = areaKm2(geometry);
+  return km2 > 0 && km2 < 0.01;
 }
 
 function mergeResults(current: ImageryResult[], incoming: ImageryResult[]): ImageryResult[] {

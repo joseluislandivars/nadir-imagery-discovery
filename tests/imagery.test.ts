@@ -1,9 +1,11 @@
 import JSZip from "jszip";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildCommercialCards } from "@/lib/commercial";
 import { fromGeoJSONText, fromKmlText, parseAreaFile } from "@/lib/files";
-import { defaultDateRange, formatPointLabel, formatResolutionMeters } from "@/lib/format";
-import { AreaError, areaKm2, bboxPolygon, boxAround, coveragePercent, geometriesIntersect, geometryContainsPoint, interpretQuery, pointSearchGeometry, validateAndCleanGeometry } from "@/lib/geo";
+import { areaChipLabel, defaultDateRange, formatPointLabel, formatResolutionMeters } from "@/lib/format";
+import { attachmentFilename, contentDisposition, isAllowedDownloadUrl, openAllowedDownload } from "@/lib/download";
+import { CATALOGS } from "@/lib/catalog";
+import { AreaError, areaKm2, bboxPolygon, boxAround, coveragePercent, geometriesIntersect, geometryBBox, geometryContainsPoint, interpretQuery, pointSearchGeometry, validateAndCleanGeometry } from "@/lib/geo";
 import { eventToResult, eventsOverlapping, type MaxarEvent } from "@/lib/maxar";
 import { oamToResult } from "@/lib/oam";
 import { photonToPlace } from "@/lib/photon";
@@ -35,9 +37,28 @@ describe("coordinates and area limits", () => {
     expect(() =>
       validateAndCleanGeometry(bboxPolygon([-130, 20, 70, 55])),
     ).toThrow(AreaError);
-    expect(() =>
-      validateAndCleanGeometry(bboxPolygon([-122.4194, 37.7749, -122.41935, 37.77495])),
-    ).toThrow(/too small/);
+    const tiny = bboxPolygon([-122.4194, 37.7749, -122.41935, 37.77495]);
+    expect(areaKm2(tiny)).toBeLessThan(0.01);
+    expect(validateAndCleanGeometry(tiny).type).toBe("Polygon");
+  });
+
+  it("keeps a multipolygon of tiny plots instead of one box", () => {
+    const plots = plotGrid(36, -97.5611, 27.7786);
+    const geometry = validateAndCleanGeometry({ type: "MultiPolygon", coordinates: plots });
+    expect(geometry.type).toBe("MultiPolygon");
+    if (geometry.type !== "MultiPolygon") return;
+    expect(geometry.coordinates).toHaveLength(36);
+    expect(areaKm2(geometry)).toBeGreaterThan(0);
+    expect(areaKm2(geometry)).toBeLessThan(0.01);
+    const whole = geometryBBox(geometry);
+    const one = geometryBBox({ type: "Polygon", coordinates: geometry.coordinates[0]! });
+    expect(one[2] - one[0]).toBeLessThan((whole[2] - whole[0]) / 2);
+    const covering = bboxPolygon(one);
+    expect(geometriesIntersect(geometry, covering)).toBe(true);
+    expect(geometriesIntersect(geometry, boxAround(-122.4, 37.7, 1))).toBe(false);
+    expect(coveragePercent(geometry, covering)).toBeGreaterThan(0);
+    expect(coveragePercent(geometry, covering)).toBeLessThan(20);
+    expect(coveragePercent(geometry, bboxPolygon(whole))).toBeGreaterThan(90);
   });
 });
 
@@ -52,6 +73,8 @@ describe("resolution and dates", () => {
   it("writes a searched point as signed decimal degrees", () => {
     expect(formatPointLabel(27.7742, -97.5131)).toBe("27.7742, -97.5131");
     expect(formatPointLabel(-17.7253, -63.1608)).toBe("-17.7253, -63.1608");
+    expect(areaChipLabel("point", "27.7742, -97.5131", "258 km²")).toBe("27.7742, -97.5131");
+    expect(areaChipLabel("area", "Map view", "258 km²")).toBe("Map view · 258 km²");
   });
 
   it("defaults to a three-year window", () => {
@@ -154,6 +177,11 @@ describe("catalog normalization", () => {
           href: "https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com/example/TCI.tif",
           type: "image/tiff",
         },
+        red: {
+          href: "https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com/example/B04.tif",
+          type: "image/tiff",
+          "file:size": 187_000_000,
+        },
       },
     };
     const result = stacItemToResult(profile, feature);
@@ -168,7 +196,9 @@ describe("catalog normalization", () => {
       expect(result.preview.maxZoom).toBeGreaterThanOrEqual(14);
     }
     expect(result?.assets.find((asset) => asset.id === "visual")?.href).toContain("TCI.tif");
-    expect(fullFileHref(result?.assets ?? [])).toContain("TCI.tif");
+    expect(result?.assets.filter((asset) => asset.role === "full").map((asset) => asset.id)).toEqual(["visual"]);
+    expect(fullFileHref(result?.assets ?? [])).toContain("/api/download");
+    expect(fullFileHref(result?.assets ?? [])).toContain("asset=visual");
     expect(result?.licenseName).toBe("Copernicus Sentinel Data Legal Notice");
     expect(result?.needsOwnAccount).toBe(false);
     expect(result?.extras.find((row) => row.label === "File type")?.value).toBe("GeoTIFF");
@@ -226,13 +256,15 @@ describe("catalog normalization", () => {
           "sar:polarizations": ["VV", "VH"],
         },
         assets: {
-          vv: { href: "https://example.com/vv.tif", type: "image/tiff; application=geotiff" },
-          vh: { href: "https://example.com/vh.tif", type: "image/tiff; application=geotiff" },
+          vv: { href: "https://sentinel-s1-l1c.s3.amazonaws.com/vv.tif", type: "image/tiff; application=geotiff" },
+          vh: { href: "https://sentinel-s1-l1c.s3.amazonaws.com/vh.tif", type: "image/tiff; application=geotiff" },
         },
       },
     );
     expect(radar?.extras.map((row) => row.label)).toEqual(["File type", "Platform", "Radar mode", "Polarizations"]);
     expect(radar?.extras.find((row) => row.label === "Polarizations")?.value).toBe("VV, VH");
+    expect(radar?.assets.filter((asset) => asset.role === "full").map((asset) => asset.id)).toEqual(["vv"]);
+    expect(fullFileHref(radar?.assets ?? [])).toContain("asset=vv");
   });
 
   it("keeps paid catalogs as quotes and official portals as account links", () => {
@@ -307,7 +339,20 @@ describe("catalog normalization", () => {
     });
     expect(landsat?.label).toBe("EarthExplorer");
     expect(decodeURIComponent(landsat?.href ?? "")).toContain("dataset_name=landsat_ot_c2_l2");
-    expect(sceneAccountLink({ ...scene("naip", { resolutionMeters: 0.6, cloudCover: null, acquiredAt: "2024-10-10T00:00:00Z" }), sourceId: "naip" })).toBeNull();
+    const naip = sceneAccountLink({
+      ...scene("naip", { resolutionMeters: 0.6, cloudCover: null, acquiredAt: "2024-10-10T00:00:00Z" }),
+      sourceId: "naip",
+    });
+    expect(naip?.label).toBe("EarthExplorer");
+    expect(decodeURIComponent(naip?.href ?? "")).toContain("dataset_name=naip");
+    const aerial = sceneAccountLink({
+      ...scene("oam", { resolutionMeters: 0.08, cloudCover: null, acquiredAt: "2024-10-10T00:00:00Z" }),
+      sourceId: "aerial",
+      bbox: [-63.16237, -17.72636, -63.15929, -17.72424],
+    });
+    expect(aerial?.label).toBe("OpenAerialMap");
+    expect(aerial?.href).toContain("map.openaerialmap.org/#/");
+    expect(aerial?.href).toContain("-17.72530");
   });
 
   it("sorts unknown resolution and cloud after measured scenes", () => {
@@ -552,6 +597,29 @@ describe("open aerial, maxar, and geocoding", () => {
   });
 });
 
+describe("source order", () => {
+  it("lists every catalog alphabetically by its display name", () => {
+    expect(CATALOGS.filter((catalog) => catalog.searchable).map((catalog) => catalog.label)).toEqual([
+      "Landsat",
+      "Maxar Open Data",
+      "NAIP",
+      "OpenAerialMap",
+      "Sentinel-1",
+      "Sentinel-2",
+    ]);
+    expect(CATALOGS.filter((catalog) => catalog.role === "account").map((catalog) => catalog.label)).toEqual([
+      "Copernicus Data Space",
+      "USGS EarthExplorer",
+    ]);
+    expect(CATALOGS.filter((catalog) => catalog.role === "quote").map((catalog) => catalog.label)).toEqual([
+      "Airbus",
+      "Maxar",
+      "PlanetScope",
+      "SkySat",
+    ]);
+  });
+});
+
 describe("provider URLs", () => {
   it("only publishes known public imagery hosts", () => {
     expect(resolvePublicHref("s3://sentinel-s1-l1c/path/scene.tif")).toBe(
@@ -563,6 +631,21 @@ describe("provider URLs", () => {
     expect(parseTileIndex("22", "1", "1")).toEqual({ z: 22, x: 1, y: 1 });
     expect(parseTileIndex("23", "0", "0")).toBeNull();
     expect(parseTileIndex("2", "5", "0")).toBeNull();
+  });
+
+  it("streams a download only from an allowlisted host and names the file", async () => {
+    expect(isAllowedDownloadUrl("https://sentinel-cogs.s3.us-west-2.amazonaws.com/scene.tif")).toBe(true);
+    expect(isAllowedDownloadUrl("https://example.com/scene.tif")).toBe(false);
+    expect(isAllowedDownloadUrl("http://sentinel-cogs.s3.us-west-2.amazonaws.com/scene.tif")).toBe(false);
+    expect(isAllowedDownloadUrl("https://user:pass@sentinel-cogs.s3.us-west-2.amazonaws.com/scene.tif")).toBe(false);
+    expect(contentDisposition(attachmentFilename("tx_m_2709721_se_14_060_20241010", "https://naipeuwest.blob.core.windows.net/naip/example.tif", null))).toBe(
+      'attachment; filename="tx_m_2709721_se_14_060_20241010.tif"',
+    );
+    const fetchMock = vi.fn(async () => new Response(null, { status: 302, headers: { location: "https://evil.example/steal.tif" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(openAllowedDownload("https://sentinel-cogs.s3.us-west-2.amazonaws.com/a.tif", null)).rejects.toThrow(/redirect/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
   });
 });
 
@@ -602,6 +685,28 @@ describe("boundary files", () => {
     await expect(parseAreaFile(new File([partialBytes], "area.zip"))).rejects.toThrow(/missing/i);
   });
 });
+
+function plotGrid(count: number, lng: number, lat: number): [number, number][][][] {
+  const dLng = 0.000035;
+  const dLat = 0.000031;
+  const stepLng = 0.0002;
+  const stepLat = 0.00018;
+  const columns = 6;
+  return Array.from({ length: count }, (_, index) => {
+    const column = index % columns;
+    const row = Math.floor(index / columns);
+    const west = lng + column * stepLng;
+    const south = lat + row * stepLat;
+    const ring: [number, number][] = [
+      [west, south],
+      [west + dLng, south],
+      [west + dLng, south + dLat],
+      [west, south + dLat],
+      [west, south],
+    ];
+    return [ring];
+  });
+}
 
 function scene(
   id: string,

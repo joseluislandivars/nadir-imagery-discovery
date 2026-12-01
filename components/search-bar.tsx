@@ -9,10 +9,12 @@ export function SearchBar({
   inputRef,
   onPlace,
   onCoordinate,
+  resetKey = 0,
 }: {
   inputRef: React.RefObject<HTMLInputElement | null>;
   onPlace: (place: PlaceSuggestion) => void;
   onCoordinate: (lat: number, lng: number) => void;
+  resetKey?: number;
 }) {
   const listId = useId();
   const [query, setQuery] = useState("");
@@ -25,6 +27,18 @@ export function SearchBar({
   const chosenQuery = useRef<string | null>(null);
   const interpreted = interpretQuery(query);
   const shownMessage = interpreted.type === "invalid-coordinates" ? interpreted.message : message;
+
+  useEffect(() => {
+    if (!resetKey) return;
+    abortRef.current?.abort();
+    chosenQuery.current = "";
+    setQuery("");
+    setPlaces([]);
+    setMessage(null);
+    setOpen(false);
+    setBusy(false);
+    setActive(0);
+  }, [resetKey]);
 
   useEffect(() => {
     if (chosenQuery.current === query) return;
@@ -82,6 +96,7 @@ export function SearchBar({
   const coordinate = interpretQuery(query);
   const showCoordinates = coordinate.type === "coordinates";
   const optionCount = (showCoordinates ? 1 : 0) + places.length;
+  const listOpen = open && (showCoordinates || places.length > 0 || Boolean(shownMessage));
 
   return (
     <div className="relative w-full">
@@ -91,7 +106,7 @@ export function SearchBar({
           ref={inputRef}
           value={query}
           role="combobox"
-          aria-expanded={open}
+          aria-expanded={listOpen}
           aria-controls={listId}
           aria-autocomplete="list"
           placeholder="Search places or coordinates"
@@ -115,7 +130,7 @@ export function SearchBar({
             }
           }}
           onFocus={() => {
-            if (query.trim()) setOpen(true);
+            if (showCoordinates || places.length > 0 || shownMessage) setOpen(true);
           }}
           onKeyDown={(event) => {
             if (event.key === "ArrowDown") {
@@ -134,7 +149,7 @@ export function SearchBar({
         />
         {busy ? <span className="text-xs text-muted">Searching</span> : null}
       </div>
-      {open ? (
+      {listOpen ? (
         <ul id={listId} role="listbox" className="glass absolute top-12 right-0 left-0 z-30 max-h-80 overflow-auto rounded-2xl p-1">
           {showCoordinates ? (
             <li>

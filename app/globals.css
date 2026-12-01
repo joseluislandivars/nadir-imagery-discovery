@@ -25,7 +25,6 @@ button,
 input,
 select,
 textarea {
-  font: inherit;
   -webkit-tap-highlight-color: transparent;
 }
 

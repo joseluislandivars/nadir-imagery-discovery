@@ -291,6 +291,8 @@ export const CATALOGS: Catalog[] = [
   },
 ];
 
+CATALOGS.sort((a, b) => a.label.localeCompare(b.label, "en", { sensitivity: "base" }));
+
 export const CATALOG_BY_ID = Object.fromEntries(CATALOGS.map((catalog) => [catalog.id, catalog])) as Record<
   string,
   Catalog

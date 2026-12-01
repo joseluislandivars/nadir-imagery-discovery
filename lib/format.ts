@@ -66,6 +66,11 @@ export function formatPointLabel(lat: number, lng: number): string {
   return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
 }
 
+export function areaChipLabel(kind: "area" | "point" | "polygon", placeLabel: string | null, areaLabel: string): string {
+  if (kind === "point") return placeLabel ?? "Location";
+  return `${placeLabel ?? "Search area"} · ${areaLabel}`;
+}
+
 export function formatCoordinates(lat: number, lng: number): string {
   const latHem = lat >= 0 ? "N" : "S";
   const lngHem = lng >= 0 ? "E" : "W";
