@@ -7,11 +7,15 @@ import { DATE_PRESETS, activeDatePreset, presetRange } from "@/lib/dates";
 import { favoriteHeading } from "@/lib/favorites";
 import { cn } from "@/lib/cn";
 import { formatAreaKm2 } from "@/lib/format";
-import { areaKm2 } from "@/lib/geo";
+import { areaKm2, geometryBBox } from "@/lib/geo";
+import { CLIP_SOURCES, areaDownloadHref } from "@/lib/downloads";
+import { fullFileHref } from "@/lib/tiles";
+import { HlsBands } from "@/components/hls-bands";
+import { ReflectanceLinks } from "@/components/reflectance-links";
 import { buildCommercialCards } from "@/lib/commercial";
 import { sceneAccountLink } from "@/lib/portals";
 import { CLOUD_FREE_SOURCES } from "@/lib/analysis";
-import { upscaleModelFor } from "@/lib/upscale";
+import { UPSCALE_SOURCE_IDS, upscaleModelFor } from "@/lib/upscale";
 import { visibleScenes, withinCloudLimit } from "@/lib/view-results";
 import type { AccessFilter, AreaGeometry, Favorite, ImageryResult, ResultSort, SourceStatus } from "@/lib/types";
 import { Slider } from "@/components/ui/slider";
@@ -156,6 +160,7 @@ export function ResultsPanel({
             result={selected}
             saved={favorites.some((favorite) => favorite.result?.id === selected.id)}
             clear={clearById[selected.id]}
+            areaHref={areaHrefFor(selected, geometry)}
             upscaling={upscalingId === selected.id}
             upscaleNote={upscaleNote?.id === selected.id ? upscaleNote.text : null}
             onUpscale={() => onUpscale(selected)}
@@ -407,10 +412,17 @@ function SceneRowBody({ result }: { result: ImageryResult }) {
   );
 }
 
+function areaHrefFor(result: ImageryResult, geometry: AreaGeometry | null): string | null {
+  if (!geometry || !CLIP_SOURCES.has(result.sourceId)) return null;
+  const full = fullFileHref(result.assets);
+  return full ? areaDownloadHref(full, geometryBBox(geometry)) : null;
+}
+
 function Detail({
   result,
   saved,
   clear,
+  areaHref,
   upscaling,
   upscaleNote,
   onUpscale,
@@ -419,13 +431,14 @@ function Detail({
   result: ImageryResult;
   saved: boolean;
   clear: number | null | undefined;
+  areaHref: string | null;
   upscaling: boolean;
   upscaleNote: string | null;
   onUpscale: () => void;
   onSave: () => void;
 }) {
   const download = result.assets.find((asset) => asset.role === "full" && (asset.downloadPath || asset.href));
-  const upscale = upscaleModelFor(result.sourceId);
+  const upscale = UPSCALE_SOURCE_IDS.has(result.sourceId) ? upscaleModelFor(result.sourceId) : null;
   const account = sceneAccountLink(result);
   const footprint = result.footprint ? formatAreaKm2(areaKm2(result.footprint)) : null;
   const rows: [string, string][] = [
@@ -451,7 +464,7 @@ function Detail({
           </div>
         ))}
       </dl>
-      {result.licenseUrl || account ? (
+      {result.licenseUrl || account || upscale ? (
         <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
           {result.licenseUrl ? (
             <a className="inline-flex items-center gap-1 text-xs font-medium text-blue" href={result.licenseUrl} target="_blank" rel="noreferrer">
@@ -461,6 +474,11 @@ function Detail({
           {account ? (
             <a className="inline-flex items-center gap-1 text-xs font-medium text-blue" href={account.href} target="_blank" rel="noreferrer">
               {account.label} <ExternalLink className="h-3 w-3" />
+            </a>
+          ) : null}
+          {upscale ? (
+            <a className="inline-flex items-center gap-1 text-xs font-medium text-blue" href={upscale.creditUrl} target="_blank" rel="noreferrer">
+              {upscale.name} <ExternalLink className="h-3 w-3" />
             </a>
           ) : null}
         </div>
@@ -483,6 +501,7 @@ function Detail({
             >
               Download 4× upscale
             </button>
+            {upscale.id === "satlas" ? <p className="text-center text-[11px] text-muted">Visual only, not reflectance</p> : null}
             {upscaling ? (
               <p className="inline-flex items-center justify-center gap-2 text-xs text-muted">
                 <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-black/15 border-t-black/70" aria-hidden="true" />
@@ -491,12 +510,20 @@ function Detail({
             ) : upscaleNote ? (
               <p className="text-center text-xs text-muted">{upscaleNote}</p>
             ) : null}
-            <a className="text-center text-[11px] text-blue" href={upscale.creditUrl} target="_blank" rel="noreferrer">
-              {upscale.name}
-            </a>
           </div>
         ) : null}
-        {download ? <AssetLinkButton asset={download} /> : null}
+        {result.sourceId === "sentinel-2" && areaHref ? (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <ReflectanceLinks areaHref={areaHref} />
+          </div>
+        ) : null}
+        {result.sourceId === "hls" ? (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <HlsBands itemId={result.itemId} areaHref={areaHref} fullHref={download?.downloadPath ?? null} />
+          </div>
+        ) : download ? (
+          <AssetLinkButton asset={download} />
+        ) : null}
         {result.catalogLink && result.externalUrl ? (
           <a className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-medium" href={result.externalUrl} target="_blank" rel="noreferrer">
             {result.externalLabel ?? "Open"} <ExternalLink className="h-4 w-4" />

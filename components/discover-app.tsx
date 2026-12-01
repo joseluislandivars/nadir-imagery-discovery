@@ -26,9 +26,11 @@ import { AreaError, areaKm2, bboxPolygon, boxAround, centroid, geometryBBox, MAX
 import { requestDeviceLocation } from "@/lib/locate";
 import { measureAfterContextMenu, measureAnchor, measureFeatures, measureLabel, type AreaUnit, type DistanceUnit, type LngLat, type MeasureMode } from "@/lib/measure";
 import { CLIP_SOURCES, areaDownloadHref } from "@/lib/downloads";
+import { HlsBands } from "@/components/hls-bands";
+import { ReflectanceLinks } from "@/components/reflectance-links";
 import { areaAttributes, geometryFile, measurementFeature, type ExportFeature } from "@/lib/geometry-export";
 import { aoiExceedsUpscale, upscaleRequestOpen } from "@/lib/upscale";
-import { fullFileHref, sceneSelectionFit } from "@/lib/tiles";
+import { fullFileHref, sceneSelectionFit, withStretchBBox } from "@/lib/tiles";
 import { readShare, writeShare } from "@/lib/share";
 import { withinCloudLimit } from "@/lib/view-results";
 import type {
@@ -826,7 +828,8 @@ export function DiscoverApp() {
   const downloadHref = selected ? fullFileHref(selected.assets) : null;
   const areaHref = selected && geometry && downloadHref && CLIP_SOURCES.has(selected.sourceId) ? areaDownloadHref(downloadHref, geometryBBox(geometry)) : null;
   const accountLink = selected ? sceneAccountLink(selected) : null;
-  const preview = !previewHidden && selected && !previewFailed ? scenePreview(selected) : null;
+  const stretchBox = geometry ? geometryBBox(geometry) : view.bounds;
+  const preview = !previewHidden && selected && !previewFailed ? scenePreview(selected, stretchBox) : null;
   const measureKept = measureFinished && measurePoints.length > 0;
   const drawnExport = geometry && placeLabel === "Drawn area" ? areaExport(geometry) : null;
   const measureExport = measureFinished ? measurementFeature(measureMode, measurePoints) : null;
@@ -993,40 +996,41 @@ export function DiscoverApp() {
         </div>
         {selected ? (
           <div className={`scene-card ${panelOpen ? "scene-card-panel hidden md:flex" : "flex"}`}>
-            <div className="glass pointer-events-auto w-full max-w-[420px] rounded-3xl px-4 py-3">
-              <div className="flex items-baseline gap-3">
-                <p className="max-w-[46%] shrink truncate text-2xl font-semibold tracking-tight">{overlayResolution(selected.resolutionLabel)}</p>
-                <p className="min-w-0 flex-1 truncate text-sm text-muted">
+            <div className="glass pointer-events-auto w-full max-w-[22rem] rounded-xl px-2.5 py-1.5">
+              <p className="truncate text-xs leading-4">
+                <span className="font-semibold">{overlayResolution(selected.resolutionLabel)}</span>
+                <span className="text-muted">
+                  {" "}
                   {CATALOG_BY_ID[selected.sourceId]?.label ?? selected.sourceName}
                   {selected.acquiredLabel ? ` · ${shortDate(selected.acquiredLabel)}` : ""}
-                </p>
-              </div>
+                </span>
+              </p>
               {preview ? (
-                <label className="mt-2 block text-xs tabular-nums text-muted">
-                  Opacity {Math.round(opacity * 100)}%
-                  <Slider className="mt-2" thumbLabel="Opacity" value={[Math.round(opacity * 100)]} min={20} max={100} step={5} onValueChange={(value) => setOpacity((value[0] ?? 60) / 100)} />
-                </label>
+                <div className="mt-1 flex items-center gap-2">
+                  <span className="shrink-0 text-[11px] tabular-nums leading-none text-muted">Opacity {Math.round(opacity * 100)}%</span>
+                  <Slider compact thumbLabel="Opacity" value={[Math.round(opacity * 100)]} min={20} max={100} step={5} onValueChange={(value) => setOpacity((value[0] ?? 60) / 100)} />
+                </div>
               ) : null}
-              <div className="mt-1 flex flex-wrap items-center gap-x-4 text-sm font-medium leading-none">
-                <button type="button" className="inline-flex h-11 items-center bg-transparent p-0 text-sm font-medium leading-none text-blue" onClick={() => setPreviewHidden((value) => !value)}>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 text-[11px] font-medium leading-none">
+                <button type="button" className="inline-flex h-7 items-center bg-transparent p-0 text-[11px] font-medium leading-none text-blue" onClick={() => setPreviewHidden((value) => !value)}>
                   {previewHidden ? "Show" : "Hide"}
                 </button>
-                {areaHref && downloadHref ? (
-                  <>
-                    <a className="inline-flex h-11 items-center text-sm font-medium leading-none text-blue" href={areaHref} download>
-                      Download area
-                    </a>
-                    <a className="inline-flex h-11 items-center text-sm font-medium leading-none text-blue" href={downloadHref} download>
-                      Download full scene
-                    </a>
-                  </>
-                ) : downloadHref ? (
-                  <a className="inline-flex h-11 items-center text-sm font-medium leading-none text-blue" href={downloadHref} download>
-                    Download
+                {selected.sourceId === "hls" ? (
+                  <HlsBands dense itemId={selected.itemId} areaHref={areaHref} fullHref={downloadHref} />
+                ) : selected.sourceId === "sentinel-2" && areaHref ? (
+                  <ReflectanceLinks dense areaHref={areaHref} />
+                ) : areaHref && downloadHref ? (
+                  <a className="inline-flex h-7 items-center text-[11px] font-medium leading-none text-blue" href={areaHref} download>
+                    Download area
+                  </a>
+                ) : null}
+                {selected.sourceId === "hls" ? null : downloadHref ? (
+                  <a className="inline-flex h-7 items-center text-[11px] font-medium leading-none text-blue" href={downloadHref} download>
+                    {areaHref ? "Download full scene" : "Download"}
                   </a>
                 ) : null}
                 {accountLink ? (
-                  <a className="inline-flex h-11 items-center text-sm font-medium leading-none text-blue" href={accountLink.href} target="_blank" rel="noreferrer">
+                  <a className="inline-flex h-7 items-center text-[11px] font-medium leading-none text-blue" href={accountLink.href} target="_blank" rel="noreferrer">
                     {accountLink.label}
                   </a>
                 ) : null}
@@ -1121,8 +1125,12 @@ function mergeResults(current: ImageryResult[], incoming: ImageryResult[]): Imag
   return [...merged.values()];
 }
 
-function scenePreview(result: ImageryResult) {
-  return previewFromResult(result.preview, result.bbox);
+function scenePreview(result: ImageryResult, bbox: [number, number, number, number]) {
+  const preview = previewFromResult(result.preview, result.bbox);
+  if (preview?.type === "tiles" && result.sourceId === "sentinel-1") {
+    return { ...preview, pathTemplate: withStretchBBox(preview.pathTemplate, bbox) };
+  }
+  return preview;
 }
 
 function overlayResolution(label: string): string {

@@ -4,18 +4,24 @@ import path from "node:path";
 import { geometryBBox } from "@/lib/geo";
 import type { AreaGeometry } from "@/lib/types";
 import {
+  SEN2_OUTPUT_INDEX,
   UPSCALE_MAX_EDGE,
   UPSCALE_OVERLAP,
+  UPSCALE_PAD,
   UPSCALE_SCALE,
   UPSCALE_TILE,
   blendUpscale,
   clampReflectanceFloor,
+  cropPlanar,
   extractTile,
+  reflectPadPlanar,
+  reorderPlanar,
   scaledAffine,
   tileOrigins,
   type UpscaleModel,
 } from "@/lib/upscale";
 import { writeUpscaleGeotiff } from "@/lib/upscale-tiff";
+import { visualRgb } from "@/lib/visual";
 import { readAligned } from "@/lib/server/cog-window";
 import { upscaleInputs } from "@/lib/server/search";
 
@@ -51,12 +57,15 @@ export async function runUpscale(
       signal,
     );
     if (!raster || raster.channels !== model.bands.length) return null;
+    const paddedWidth = raster.width + UPSCALE_PAD * 2;
+    const paddedHeight = raster.height + UPSCALE_PAD * 2;
+    const padded = reflectPadPlanar(raster.planar, raster.width, raster.height, raster.channels, UPSCALE_PAD);
     const session = await sessionFor(model);
     const tiles = [];
-    for (const y of tileOrigins(raster.height, UPSCALE_TILE, UPSCALE_OVERLAP)) {
-      for (const x of tileOrigins(raster.width, UPSCALE_TILE, UPSCALE_OVERLAP)) {
+    for (const y of tileOrigins(paddedHeight, UPSCALE_TILE, UPSCALE_OVERLAP)) {
+      for (const x of tileOrigins(paddedWidth, UPSCALE_TILE, UPSCALE_OVERLAP)) {
         if (signal?.aborted) return null;
-        const tile = extractTile(raster.planar, raster.width, raster.height, raster.channels, x, y, UPSCALE_TILE);
+        const tile = extractTile(padded, paddedWidth, paddedHeight, raster.channels, x, y, UPSCALE_TILE);
         const { Tensor } = await loadOrt();
         const output = await session.run({
           [session.inputNames[0] ?? "input"]: new Tensor("float32", tile, [1, raster.channels, UPSCALE_TILE, UPSCALE_TILE]),
@@ -66,14 +75,18 @@ export async function runUpscale(
         tiles.push({ x, y, pixels: Float32Array.from(tensor.data as Float32Array) });
       }
     }
-    const planar = blendUpscale(tiles, raster.width, raster.height, raster.channels, UPSCALE_OVERLAP, UPSCALE_SCALE);
-    clampReflectanceFloor(planar);
+    const blended = blendUpscale(tiles, paddedWidth, paddedHeight, raster.channels, UPSCALE_OVERLAP, UPSCALE_SCALE);
+    clampReflectanceFloor(blended);
+    const cropped = cropPlanar(blended, paddedWidth * UPSCALE_SCALE, paddedHeight * UPSCALE_SCALE, raster.channels, UPSCALE_PAD * UPSCALE_SCALE);
+    const planar = model.id === "sen2sr" ? reorderPlanar(cropped.planar, cropped.width, cropped.height, SEN2_OUTPUT_INDEX) : cropped.planar;
     const geo = scaledAffine(raster, UPSCALE_SCALE);
+    const visual = model.id === "satlas" ? visualRgb(planar, cropped.width, cropped.height, raster.planar, raster.width, raster.height) : undefined;
     return writeUpscaleGeotiff({
       planar,
-      width: raster.width * UPSCALE_SCALE,
-      height: raster.height * UPSCALE_SCALE,
-      channels: raster.channels,
+      ...(visual ? { visual } : {}),
+      width: cropped.width,
+      height: cropped.height,
+      channels: planar.length / (cropped.width * cropped.height),
       originX: geo.originX,
       originY: geo.originY,
       pixelX: geo.pixelX,

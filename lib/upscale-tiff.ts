@@ -1,5 +1,14 @@
-import { writeArrayBuffer, type GeotiffWriterMetadata } from "geotiff";
-import { planarToChunky, upscaleCitation, upscaleDescription, type UpscaleModel } from "@/lib/upscale";
+import { writeGeoTiff, type BandSpec, type ColorName } from "@/lib/geotiff-write";
+import { planarToChunky, upscaleBandNames, upscaleCitation, upscaleDescription, type UpscaleModel } from "@/lib/upscale";
+
+const COLORS: Record<string, ColorName> = {
+  B4: "Red",
+  B3: "Green",
+  B2: "Blue",
+  R: "Red",
+  G: "Green",
+  B: "Blue",
+};
 
 export function writeUpscaleGeotiff(options: {
   planar: Float32Array;
@@ -13,22 +22,44 @@ export function writeUpscaleGeotiff(options: {
   epsg: number;
   model: UpscaleModel;
   source: string;
+  visual?: Uint8Array;
 }): ArrayBuffer {
-  const chunky = planarToChunky(options.planar, options.width, options.height, options.channels);
-  const geographic = options.epsg === 4326;
-  const metadata: GeotiffWriterMetadata & { ImageDescription: string } = {
-    height: options.height,
+  const names = upscaleBandNames(options.model);
+  const bands: BandSpec[] = names.slice(0, options.channels).map((name) => ({
+    description: name,
+    color: COLORS[name] ?? "Undefined",
+  }));
+  if (options.visual) {
+    return writeGeoTiff({
+      samples: options.visual,
+      width: options.width,
+      height: options.height,
+      channels: 3,
+      kind: "uint8",
+      originX: options.originX,
+      originY: options.originY,
+      pixelX: options.pixelX,
+      pixelY: options.pixelY,
+      epsg: options.epsg,
+      description: upscaleDescription(options.model, options.source),
+      citation: upscaleCitation(options.model),
+      bands,
+    });
+  }
+  return writeGeoTiff({
+    samples: planarToChunky(options.planar, options.width, options.height, options.channels),
     width: options.width,
-    PhotometricInterpretation: options.channels === 3 ? 2 : 1,
-    ExtraSamples: options.channels > 3 ? Array.from({ length: options.channels - 1 }, () => 0) : [],
-    ModelPixelScale: [options.pixelX, options.pixelY, 0],
-    ModelTiepoint: [0, 0, 0, options.originX, options.originY, 0],
-    ImageDescription: upscaleDescription(options.model, options.source),
-    GTCitationGeoKey: upscaleCitation(options.model),
-    GTRasterTypeGeoKey: 1,
-    ...(geographic
-      ? { GeographicTypeGeoKey: 4326, GTModelTypeGeoKey: 2 }
-      : { ProjectedCSTypeGeoKey: options.epsg, GTModelTypeGeoKey: 1 }),
-  };
-  return writeArrayBuffer(chunky, metadata);
+    height: options.height,
+    channels: options.channels,
+    kind: "float32",
+    originX: options.originX,
+    originY: options.originY,
+    pixelX: options.pixelX,
+    pixelY: options.pixelY,
+    epsg: options.epsg,
+    description: upscaleDescription(options.model, options.source),
+    citation: upscaleCitation(options.model),
+    nodata: "nan",
+    bands,
+  });
 }

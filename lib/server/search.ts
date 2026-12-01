@@ -5,14 +5,15 @@ import { LIMITATIONS, SEARCHABLE_IDS } from "@/lib/catalog";
 import { AreaError, areaKm2, geometriesIntersect, geometryBBox, geometryContainsPoint } from "@/lib/geo";
 import { eventToResult, eventsOverlapping, type MaxarEvent } from "@/lib/maxar";
 import { oamOriginalHref, oamRecordFromPayload, oamToResult, type OamRecord } from "@/lib/oam";
-import { planetaryCollection, sentinel1Resolution, stacItemToResult, type StacAsset, type StacFeature, type StacSourceProfile } from "@/lib/stac";
-import type { AreaGeometry, ImageryResult, SearchRequest, SearchResponse, SourceStatus } from "@/lib/types";
-import { planetaryTileUrl, radarPreviewUrl, radarTileUrl, sentinelCogTileUrl } from "@/lib/tiles";
-import { radarSceneRescale } from "@/lib/server/radar-stretch";
+import { planetaryCollection, stacItemToResult, type StacAsset, type StacFeature, type StacSourceProfile } from "@/lib/stac";
+import type { AreaGeometry, BBox, ImageryResult, SearchRequest, SearchResponse, SourceStatus } from "@/lib/types";
+import { planetaryTileUrl, sentinel1FalseColorUrl, sentinel1PreviewUrl, sentinelCogTileUrl } from "@/lib/tiles";
+import { rtcStretch } from "@/lib/server/radar-stretch";
+import { matchAsset } from "@/lib/hls";
 import { HLS_UPSCALE_ASSETS, LANDSAT_UPSCALE_ASSETS, SEN2_UPSCALE_ASSETS } from "@/lib/upscale";
 import { cloudSearchCeiling } from "@/lib/format";
 import { isSafeItemId, resolvePublicHref } from "@/lib/urls";
-import { cachedItem, fetchJson, rememberItem, signPlanetaryComputer, withUpstream } from "@/lib/server/runtime";
+import { cachedItem, fetchJson, rememberItem, signPlanetaryComputer, signPlanetaryComputerMany, withUpstream } from "@/lib/server/runtime";
 
 const EARTH_SEARCH = "https://earth-search.aws.element84.com/v1/search";
 const PLANETARY_COMPUTER = "https://planetarycomputer.microsoft.com/api/stac/v1/search";
@@ -42,10 +43,10 @@ const PROFILES: Record<string, StacSourceProfile> = {
   "sentinel-1": {
     sourceId: "sentinel-1",
     providerName: "ESA Copernicus",
-    sourceName: "Sentinel-1 Level-1 GRD",
-    collectionId: "sentinel-1-grd",
-    fallbackResolutionMeters: 20,
-    resolutionNote: "Radar resolution for interferometric wide mode is about 20 m.",
+    sourceName: "Sentinel-1 RTC",
+    collectionId: "sentinel-1-rtc",
+    fallbackResolutionMeters: 10,
+    resolutionNote: "10 m terrain-corrected gamma0.",
     showTime: true,
     cloudApplicable: false,
     licenseName: "Copernicus Sentinel Data Legal Notice",
@@ -53,11 +54,10 @@ const PROFILES: Record<string, StacSourceProfile> = {
     licenseNote: "Free to use. Please attribute Copernicus Sentinel data.",
     coverageNote: "Radar swath. The footprint is the scene, not a color photo.",
     preview: "tiles",
-    downloads: "public",
-    hostLabel: "AWS",
-    extraResolution: sentinel1Resolution,
-    fullResolutionNote: "Full resolution is a radar measurement, not a color photo. A polarization GeoTIFF is often 0.5–1.5 GB.",
-    previewNote: "Quicklook fitted to the scene bounding box. It is not a precisely registered overlay.",
+    downloads: "signed",
+    hostLabel: "Planetary Computer",
+    fullResolutionNote: "Full resolution is 10 m terrain-corrected gamma0, not a color photo.",
+    previewNote: "False-color tiles from 10 m gamma0. This is not the full-resolution download.",
     shareAccessNote: "This scene is on a public catalog. The recipient does not need a provider account. The file is large.",
   },
   landsat: {
@@ -148,7 +148,7 @@ const PROFILES: Record<string, StacSourceProfile> = {
 
 const ENDPOINTS: Record<string, string> = {
   "sentinel-2": EARTH_SEARCH,
-  "sentinel-1": EARTH_SEARCH,
+  "sentinel-1": PLANETARY_COMPUTER,
   landsat: PLANETARY_COMPUTER,
   naip: PLANETARY_COMPUTER,
   hls: PLANETARY_COMPUTER,
@@ -229,6 +229,7 @@ export async function tileUpstream(
   y: number,
   signal?: AbortSignal,
   ext?: string | null,
+  bbox?: BBox | null,
 ): Promise<string> {
   if (source === "landsat" && item && isSafeItemId(item)) {
     return planetaryTileUrl(
@@ -246,8 +247,7 @@ export async function tileUpstream(
   if (source === "hls" && item && isSafeItemId(item)) return hlsTileUrl(item, z, x, y);
   if (source === "copernicus-dem" && item && isSafeItemId(item)) return demTileUrl(item, z, x, y);
   if (source === "sentinel-1" && item && isSafeItemId(item)) {
-    const href = await sentinel1Measurement(item, signal);
-    return radarTileUrl(href, z, x, y, await radarSceneRescale(href, signal));
+    return sentinel1FalseColorUrl(item, z, x, y, await rtcStretch(item, bbox ?? null, signal));
   }
   if (source === "maxar-open" && item && isSafeItemId(item)) {
     const href = await maxarVisualHref(item, signal);
@@ -472,17 +472,12 @@ function filteredMessage(message: string | null, returned: number, request: Sear
 
 const maxarVisualCache = new Map<string, { href: string | null; at: number }>();
 
-async function sentinel1Measurement(item: string, signal?: AbortSignal): Promise<string> {
-  const feature = await loadStacItem("sentinel-1", item, signal);
-  const href = resolvePublicHref(feature?.assets?.vv?.href ?? feature?.assets?.vh?.href);
-  if (!href) throw new AreaError("This scene has no browse image.");
-  return href;
-}
-
 async function sentinel1Preview(item: string, signal?: AbortSignal): Promise<string> {
   if (!isSafeItemId(item)) throw new AreaError("That scene id is not valid.");
-  const href = await sentinel1Measurement(item, signal);
-  return radarPreviewUrl(href, await radarSceneRescale(href, signal));
+  const feature = await loadStacItem("sentinel-1", item, signal);
+  const box = feature?.bbox;
+  const bbox = Array.isArray(box) && box.length >= 4 ? ([box[0], box[1], box[2], box[3]] as BBox) : null;
+  return sentinel1PreviewUrl(item, await rtcStretch(item, bbox, signal));
 }
 
 async function maxarPreview(item: string, signal?: AbortSignal): Promise<string> {
@@ -543,29 +538,50 @@ export async function upscaleInputs(
   signal?: AbortSignal,
 ): Promise<{ files: { href: string; samples: number[] }[] } | null> {
   if (!isSafeItemId(item)) return null;
-  if (source === "aerial") {
-    try {
-      return { files: [{ href: await resolveOamFile(item, signal), samples: [0, 1, 2] }] };
-    } catch {
-      return null;
-    }
-  }
-  if (source === "maxar-open") {
-    const href = await maxarVisualHref(item, signal);
-    return href ? { files: [{ href, samples: [0, 1, 2] }] } : null;
-  }
   const names =
     source === "sentinel-2" ? SEN2_UPSCALE_ASSETS : source === "hls" ? HLS_UPSCALE_ASSETS : source === "landsat" ? LANDSAT_UPSCALE_ASSETS : null;
   if (!names) return null;
   const feature = await sceneFeature(source, item, signal);
   if (!feature?.assets) return null;
+  const unsigned = names.map((name) => stacAsset(feature.assets, name)?.href ?? null);
+  if (unsigned.some((href) => !href)) return null;
+  const hrefs = unsigned as string[];
+  if (PROFILES[source]?.downloads === "signed") {
+    const signed = await signPlanetaryComputerMany(hrefs, signal);
+    return { files: signed.map((href) => ({ href, samples: [0] })) };
+  }
   const files: { href: string; samples: number[] }[] = [];
-  for (const name of names) {
-    const href = await readableAsset(source, stacAsset(feature.assets, name)?.href, signal);
-    if (!href) return null;
-    files.push({ href, samples: [0] });
+  for (const href of hrefs) {
+    const readable = await readableAsset(source, href, signal);
+    if (!readable) return null;
+    files.push({ href: readable, samples: [0] });
   }
   return { files };
+}
+
+export async function signedAsset(source: string, item: string, name: string, signal?: AbortSignal): Promise<string | null> {
+  const feature = await sceneFeature(source, item, signal);
+  return readableAsset(source, stacAsset(feature?.assets, name)?.href, signal);
+}
+
+export async function itemProperties(source: string, item: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
+  const feature = await sceneFeature(source, item, signal);
+  return feature?.properties ?? {};
+}
+
+export async function sentinel1GrdHref(item: string, polarization: "vv" | "vh", signal?: AbortSignal): Promise<string | null> {
+  const ids = [item.replace(/_rtc$/i, ""), item].filter((id, index, all) => Boolean(id) && all.indexOf(id) === index);
+  for (const id of ids) {
+    if (!isSafeItemId(id)) continue;
+    try {
+      const feature = await fetchJson<StacFeature>(`https://earth-search.aws.element84.com/v1/collections/sentinel-1-grd/items/${encodeURIComponent(id)}`, { signal });
+      const href = resolvePublicHref(stacAsset(feature.assets, polarization)?.href);
+      if (href) return href;
+    } catch {
+      continue;
+    }
+  }
+  return null;
 }
 
 export async function readableAsset(source: string, href: string | undefined, signal?: AbortSignal): Promise<string | null> {
@@ -612,6 +628,5 @@ function demTileUrl(item: string, z: number, x: number, y: number): string {
 }
 
 function stacAsset(assets: Record<string, StacAsset> | undefined, name: string): StacAsset | undefined {
-  if (!assets) return undefined;
-  return assets[name] ?? assets[name.toUpperCase()];
+  return matchAsset(assets, name);
 }

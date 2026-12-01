@@ -23,7 +23,7 @@ describe("source hints", () => {
       expect(words.length, hint).toBeLessThanOrEqual(10);
       expect(words.length, hint).toBeGreaterThan(2);
     }
-    expect(SOURCE_HINTS["sentinel-1"]).toContain("20 m");
+    expect(SOURCE_HINTS["sentinel-1"]).toContain("10 m");
     expect(SOURCE_HINTS["sentinel-2"]).toContain("5-day");
     expect(SOURCE_HINTS.landsat).toContain("1982");
   });

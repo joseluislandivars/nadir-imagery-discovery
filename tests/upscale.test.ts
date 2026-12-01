@@ -7,8 +7,13 @@ import {
   centerWindow,
   clampReflectanceFloor,
   clipPixelWindow,
+  cropPlanar,
   extractTile,
+  invertDisplayStretch,
   reflectIndex,
+  reflectPadPlanar,
+  reorderPlanar,
+  SEN2_OUTPUT_INDEX,
   scaleSamples,
   scaledAffine,
   tileOrigins,
@@ -167,7 +172,7 @@ describe("upscale GeoTIFF", () => {
     const directory = image.getFileDirectory();
     const description = String((await directory.loadValue(270)) ?? "").replace(/\0+$/, "");
     expect(description).toBe(upscaleDescription(model!, "S2A_scene"));
-    expect(description).toContain("bands=B2,B3,B4,B5,B6,B7,B8,B8A,B11,B12");
+    expect(description).toContain("bands=B4,B3,B2,B8,B5,B6,B7,B8A,B11,B12");
     expect(description).toContain("source=S2A_scene");
     const scale = directory.getValue("ModelPixelScale") as number[];
     const tie = directory.getValue("ModelTiepoint") as number[];
@@ -177,5 +182,23 @@ describe("upscale GeoTIFF", () => {
     expect(tie[4]).toBeCloseTo(4200000);
     const raster = await image.readRasters({ samples: [0] });
     expect(Number(raster[0]?.[0])).toBeCloseTo(0.25);
+  });
+});
+
+describe("upscale padding and band order", () => {
+  it("pads, reorders to B4 B3 B2 B8, and divides a display stretch", () => {
+    const planar = new Float32Array([1, 2, 3, 4]);
+    const padded = reflectPadPlanar(planar, 2, 2, 1, 1);
+    expect(padded.length).toBe(16);
+    expect(padded[5]).toBe(1);
+    const ordered = reorderPlanar(new Float32Array([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]), 1, 1, SEN2_OUTPUT_INDEX);
+    expect(Array.from(ordered)).toEqual([30, 20, 10, 70, 40, 50, 60, 80, 90, 100]);
+    const stretched = new Float32Array([1, 2]);
+    invertDisplayStretch(stretched);
+    expect(stretched[0]).toBeCloseTo(0.1);
+    expect(stretched[1]).toBeCloseTo(0.2);
+    const cropped = cropPlanar(padded, 4, 4, 1, 1);
+    expect(cropped.width).toBe(2);
+    expect(Array.from(cropped.planar)).toEqual([1, 2, 3, 4]);
   });
 });

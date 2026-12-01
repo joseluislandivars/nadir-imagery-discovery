@@ -56,6 +56,64 @@ export function radarTileUrl(href: string, z: number, x: number, y: number, resc
   return `${TITILER}/${z}/${x}/${y}.png?${params.toString()}`;
 }
 
+export const RTC_EXPRESSION = "10*log10(vv);10*log10(vh);10*log10(vv/vh)";
+export const RTC_FALLBACK_RESCALE = ["-20,0", "-27,-9", "5,11"];
+
+/** Append the view or AOI so a Sentinel-1 stretch is not computed on the whole scene. */
+export function withStretchBBox(template: string, bbox: [number, number, number, number] | null): string {
+  if (!bbox || !template.includes("source=sentinel-1") || template.includes("bbox=")) return template;
+  const quantized = bbox.map((value) => (Math.round(value * 100) / 100).toFixed(2)).join(",");
+  return `${template}${template.includes("?") ? "&" : "?"}bbox=${quantized}`;
+}
+
+export function sentinel1FalseColorUrl(item: string, z: number, x: number, y: number, rescale: readonly string[]): string {
+  return planetaryRadarUrl("tiles", item, rescale, `${z}/${x}/${y}@1x.png`);
+}
+
+export function sentinel1PreviewUrl(item: string, rescale: readonly string[]): string {
+  return planetaryRadarUrl("preview.png", item, rescale, "", "512");
+}
+
+function planetaryRadarUrl(kind: string, item: string, rescale: readonly string[], tile: string, maxSize?: string): string {
+  const params = new URLSearchParams();
+  params.append("assets", "vv");
+  params.append("assets", "vh");
+  params.set("asset_as_band", "true");
+  params.set("expression", RTC_EXPRESSION);
+  params.set("resampling", "bilinear");
+  for (const pair of rescale) params.append("rescale", pair);
+  if (maxSize) params.set("max_size", maxSize);
+  const path = kind === "preview.png"
+    ? `https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=sentinel-1-rtc&item=${encodeURIComponent(item)}&${params}`
+    : `https://planetarycomputer.microsoft.com/api/data/v1/collections/sentinel-1-rtc/items/${encodeURIComponent(item)}/tiles/WebMercatorQuad/${tile}?${params}`;
+  return path;
+}
+
+/** Percentile pairs in object order. One pair per expression band. */
+export function percentileRanges(stats: unknown): [number, number][] {
+  if (!stats || typeof stats !== "object" || Array.isArray(stats)) return [];
+  const found: [number, number][] = [];
+  for (const value of Object.values(stats as Record<string, unknown>)) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+    const record = value as Record<string, unknown>;
+    const low = record.percentile_2;
+    const high = record.percentile_98;
+    if (typeof low === "number" && typeof high === "number" && Number.isFinite(low) && Number.isFinite(high) && high > low) {
+      found.push([low, high]);
+    }
+  }
+  return found;
+}
+
+export function rescaleList(stats: unknown, fallback: readonly string[]): string[] {
+  const pairs = percentileRanges(stats);
+  return fallback.map((spare, index) => {
+    const pair = pairs[index];
+    if (!pair) return spare;
+    return `${trim(pair[0])},${trim(pair[1])}`;
+  });
+}
+
 export function radarPreviewUrl(href: string, rescale = "26,52"): string {
   const params = radarParams(href, rescale);
   params.set("max_size", "512");
