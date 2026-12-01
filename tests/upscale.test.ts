@@ -15,6 +15,7 @@ import {
   upscaleCitation,
   upscaleDescription,
   upscaleModelFor,
+  aoiExceedsUpscale,
   upscaleRequestOpen,
   windowAffine,
 } from "@/lib/upscale";
@@ -127,6 +128,8 @@ describe("upscale radiometry", () => {
     expect(upscaleRequestOpen(first.signal, first.signal)).toBe(false);
     expect(upscaleRequestOpen(null, first.signal)).toBe(false);
     expect(upscaleRequestOpen(second.signal, first.signal)).toBe(false);
+    expect(aoiExceedsUpscale([-97.2, 30.2, -97.0, 30.4], 10)).toBe(true);
+    expect(aoiExceedsUpscale([-97.01, 30.2, -97.0, 30.21], 10)).toBe(false);
   });
 });
 

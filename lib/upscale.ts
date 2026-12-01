@@ -4,6 +4,16 @@ export const UPSCALE_OVERLAP = 16;
 /** Source pixels on a side. 192 keeps the run to four model tiles on CPU. */
 export const UPSCALE_MAX_EDGE = 192;
 
+/** True when an area would be wider than the upscale window on either side. */
+export function aoiExceedsUpscale(bbox: [number, number, number, number] | null, resolutionMeters: number | null, maxEdge = UPSCALE_MAX_EDGE): boolean {
+  if (!bbox || !resolutionMeters || resolutionMeters <= 0) return false;
+  const lat = Math.min(Math.abs((bbox[1] + bbox[3]) / 2), 75);
+  const cos = Math.cos((lat * Math.PI) / 180);
+  const width = (Math.abs(bbox[2] - bbox[0]) * 111_320 * cos) / resolutionMeters;
+  const height = (Math.abs(bbox[3] - bbox[1]) * 111_320) / resolutionMeters;
+  return width > maxEdge || height > maxEdge;
+}
+
 export type UpscaleNormalize = "unit" | "landsat" | "byte";
 
 export type UpscaleModel = {

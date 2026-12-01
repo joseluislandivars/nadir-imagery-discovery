@@ -1,3 +1,32 @@
+export const DATE_PRESETS = [
+  { label: "90 days", days: 90 },
+  { label: "1 year", years: 1 },
+  { label: "3 years", years: 3 },
+  { label: "5 years", years: 5 },
+] as const;
+
+export type DatePresetLabel = (typeof DATE_PRESETS)[number]["label"];
+
+export function presetRange(preset: (typeof DATE_PRESETS)[number], now = new Date()): { from: string; to: string } {
+  const end = new Date(now);
+  const to = end.toISOString().slice(0, 10);
+  if ("days" in preset) {
+    const start = new Date(end);
+    start.setUTCDate(start.getUTCDate() - preset.days);
+    return { from: start.toISOString().slice(0, 10), to };
+  }
+  const start = new Date(Date.UTC(end.getUTCFullYear() - preset.years, end.getUTCMonth(), end.getUTCDate()));
+  return { from: start.toISOString().slice(0, 10), to };
+}
+
+export function activeDatePreset(dates: { from: string; to: string }, now = new Date()): DatePresetLabel | null {
+  const match = DATE_PRESETS.find((preset) => {
+    const range = presetRange(preset, now);
+    return range.from === dates.from && range.to === dates.to;
+  });
+  return match?.label ?? null;
+}
+
 export function assessDateRange(
   from: string,
   to: string,

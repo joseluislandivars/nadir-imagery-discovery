@@ -3,6 +3,7 @@
 import * as maplibregl from "maplibre-gl";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { BASEMAPS } from "@/components/map/basemaps";
+import { styleKeepingCamera } from "@/lib/map-style";
 import { northeastCorner } from "@/lib/aoi-view";
 import { rectangleBetween } from "@/lib/files";
 import { geometryBBox } from "@/lib/geo";
@@ -47,6 +48,7 @@ export const MapCanvas = forwardRef<MapHandle, {
   drawMode: boolean;
   sheetOpen: boolean;
   pillOpen: boolean;
+  cardOpen: boolean;
   showAoi: boolean;
   onHideAoi: () => void;
   measureActive: boolean;
@@ -57,6 +59,7 @@ export const MapCanvas = forwardRef<MapHandle, {
   onMeasureCursor: (lng: number, lat: number) => void;
   onMeasureFinish: () => void;
   onMeasureEnd: () => void;
+  onClearMeasure: () => void;
   onDraw: (geometry: AreaGeometry) => void;
   onView: (view: { center: [number, number]; zoom: number; bounds: BBox }) => void;
   onReady: () => void;
@@ -72,6 +75,7 @@ export const MapCanvas = forwardRef<MapHandle, {
     drawMode,
     sheetOpen,
     pillOpen,
+    cardOpen,
     showAoi,
     onHideAoi,
     measureActive,
@@ -82,6 +86,7 @@ export const MapCanvas = forwardRef<MapHandle, {
     onMeasureCursor,
     onMeasureFinish,
     onMeasureEnd,
+    onClearMeasure,
     onDraw,
     onView,
     onReady,
@@ -103,6 +108,7 @@ export const MapCanvas = forwardRef<MapHandle, {
   const onMeasureCursorRef = useRef(onMeasureCursor);
   const onMeasureFinishRef = useRef(onMeasureFinish);
   const onMeasureEndRef = useRef(onMeasureEnd);
+  const onClearMeasureRef = useRef(onClearMeasure);
   const onViewRef = useRef(onView);
   const onReadyRef = useRef(onReady);
   const onDrawRef = useRef(onDraw);
@@ -115,6 +121,7 @@ export const MapCanvas = forwardRef<MapHandle, {
   onMeasureCursorRef.current = onMeasureCursor;
   onMeasureFinishRef.current = onMeasureFinish;
   onMeasureEndRef.current = onMeasureEnd;
+  onClearMeasureRef.current = onClearMeasure;
   basemapRef.current = basemap;
   onViewRef.current = onView;
   onReadyRef.current = onReady;
@@ -166,8 +173,7 @@ export const MapCanvas = forwardRef<MapHandle, {
       if (wanted === appliedBasemap.current) finish();
       else {
         appliedBasemap.current = wanted;
-        map.setStyle(BASEMAPS[wanted]);
-        map.once("style.load", finish);
+        applyBasemap(map, wanted, finish);
       }
     });
     map.on("moveend", () => onViewRef.current(readView(map)));
@@ -189,8 +195,7 @@ export const MapCanvas = forwardRef<MapHandle, {
       styleRetries += 1;
       window.setTimeout(() => {
         if (mapRef.current !== map) return;
-        map.setStyle(BASEMAPS[basemapRef.current]);
-        map.once("style.load", () => syncOverlays(map));
+        applyBasemap(map, basemapRef.current, () => syncOverlays(map));
       }, 600 * styleRetries);
     });
     mapRef.current = map;
@@ -208,8 +213,7 @@ export const MapCanvas = forwardRef<MapHandle, {
     const map = mapRef.current;
     if (!map || !readyRef.current || appliedBasemap.current === basemap) return;
     appliedBasemap.current = basemap;
-    map.setStyle(BASEMAPS[basemap]);
-    map.once("style.load", () => syncOverlays(map));
+    applyBasemap(map, basemap, () => syncOverlays(map));
   }, [basemap]);
 
   useEffect(() => {
@@ -428,7 +432,7 @@ function syncOverlays(map: maplibregl.Map | null) {
   const shown = overlayRef.current.showAoi;
   placeLocationLabel(map, shown ? locationRef.current : null, shown ? locationLabelRef.current : null, markerRef);
   placeAoiClose(map, shown ? overlayRef.current.aoi : null, closeRef, () => onHideAoiRef.current());
-  placeMeasureLabel(map, overlayRef.current.measureAnchor, overlayRef.current.measureLabel, measureMarkerRef);
+  placeMeasureLabel(map, overlayRef.current.measureAnchor, overlayRef.current.measureLabel, measureMarkerRef, () => onClearMeasureRef.current());
   if (!map.isStyleLoaded()) {
     if (!pendingSync.get(map)) {
       pendingSync.set(map, true);
@@ -479,7 +483,7 @@ function syncOverlays(map: maplibregl.Map | null) {
   }
 
   return (
-    <div className="map-root" data-sheet={sheetOpen ? "open" : "closed"} data-pill={pillOpen ? "open" : "closed"} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}>
+    <div className="map-root" data-sheet={sheetOpen ? "open" : "closed"} data-pill={pillOpen ? "open" : "closed"} data-card={cardOpen ? "open" : "closed"} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}>
       <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />
     </div>
   );
@@ -612,6 +616,7 @@ function placeMeasureLabel(
   point: [number, number] | null,
   label: string | null,
   markerRef: { current: maplibregl.Marker | null },
+  onClear: () => void,
 ) {
   if (!point || !label) {
     markerRef.current?.remove();
@@ -622,14 +627,27 @@ function placeMeasureLabel(
   if (!marker) {
     const element = document.createElement("div");
     element.className = "measure-readout";
-    element.appendChild(document.createElement("span"));
+    const caption = document.createElement("span");
+    const text = document.createElement("span");
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "measure-clear";
+    close.textContent = "×";
+    close.setAttribute("aria-label", "Clear");
+    close.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      onClear();
+    });
+    caption.append(text, close);
+    element.appendChild(caption);
     marker = new maplibregl.Marker({ element, anchor: "top", offset: [0, 10] }).setLngLat(point).addTo(map);
     markerRef.current = marker;
   } else {
     marker.setLngLat(point);
   }
-  const caption = marker.getElement().querySelector("span");
-  if (caption) caption.textContent = label;
+  const text = marker.getElement().querySelector("span span");
+  if (text) text.textContent = label;
 }
 
 function placeLocationLabel(
@@ -718,6 +736,27 @@ function setGeoJSON(map: maplibregl.Map, id: string, data: AreaGeometry | GeoJSO
 }
 
 const cameraGeneration = new WeakMap<maplibregl.Map, number>();
+
+function applyBasemap(map: maplibregl.Map, id: BasemapId, after?: () => void) {
+  const camera = {
+    center: map.getCenter(),
+    zoom: map.getZoom(),
+    bearing: map.getBearing(),
+    pitch: map.getPitch(),
+  };
+  let settled = false;
+  const done = () => {
+    if (settled) return;
+    settled = true;
+    map.jumpTo({ center: camera.center, zoom: camera.zoom, bearing: camera.bearing, pitch: camera.pitch });
+    after?.();
+  };
+  map.once("style.load", done);
+  map.setStyle(BASEMAPS[id], {
+    diff: false,
+    transformStyle: (_previous, next) => styleKeepingCamera(next),
+  });
+}
 
 function whenStyleReady(map: maplibregl.Map, run: () => void) {
   const generation = (cameraGeneration.get(map) ?? 0) + 1;

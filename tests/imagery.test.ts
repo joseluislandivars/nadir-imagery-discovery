@@ -157,6 +157,22 @@ describe("share links", () => {
     expect(written.path).toContain("simplified=1");
     expect(readShare(written.path)?.geometrySimplified).toBe(true);
   });
+
+  it("restores a none basemap together with the bbox, dates, and point", () => {
+    const restored = readShare(
+      "/?lat=27.67134&lng=-97.38903&z=15.00&bbox=-97.39503%2C27.66944%2C-97.39098%2C27.67305&from=2021-12-01&to=2026-12-01&cloud=0&base=none&point=27.67124%2C-97.39300",
+    );
+    expect(restored?.basemap).toBe("none");
+    expect(restored?.zoom).toBe(15);
+    expect(restored?.lat).toBeCloseTo(27.67134);
+    expect(restored?.lng).toBeCloseTo(-97.38903);
+    expect(restored?.from).toBe("2021-12-01");
+    expect(restored?.to).toBe("2026-12-01");
+    expect(restored?.cloud).toBe(0);
+    expect(restored?.point).toEqual([-97.393, 27.67124]);
+    expect(restored?.geometry?.type).toBe("Polygon");
+    expect(restored?.geometry && geometryBBox(restored.geometry)).toEqual([-97.39503, 27.66944, -97.39098, 27.67305]);
+  });
 });
 
 describe("catalog normalization", () => {

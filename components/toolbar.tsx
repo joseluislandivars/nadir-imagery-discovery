@@ -66,7 +66,7 @@ export function Toolbar({
   onShare: () => void;
 }) {
   return (
-    <div className="pointer-events-auto relative flex w-max flex-row flex-wrap items-start gap-2 md:flex-col">
+    <div className="pointer-events-auto relative flex w-full flex-row flex-wrap items-start gap-2 md:w-max md:flex-col">
       <Group>
         <Tool label="Zoom in" onClick={onZoomIn}><Plus className="h-4 w-4" /></Tool>
         <Tool label="Zoom out" onClick={onZoomOut}><Minus className="h-4 w-4" /></Tool>
@@ -88,7 +88,7 @@ export function Toolbar({
         <Tool label="Share" onClick={onShare}><Share className="h-4 w-4" /></Tool>
       </Group>
       {measureOpen ? (
-        <div className="glass absolute top-full left-0 z-20 mt-2 w-56 rounded-2xl p-2 md:top-0 md:left-full md:mt-0 md:ml-2">
+        <div className="glass relative z-20 w-full rounded-2xl p-2 md:absolute md:top-0 md:left-full md:ml-2 md:w-56">
           <div className="grid grid-cols-3 gap-1">
             {(["distance", "area", "point"] as const).map((mode) => (
               <button
