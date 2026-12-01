@@ -649,6 +649,13 @@ function placeAoiClose(
   }
   const corner = northeastCorner(geometryBBox(aoi));
   let marker = markerRef.current;
+  const pixel = map.project(corner);
+  const chrome = map.getContainer().closest("main")?.querySelector(".map-chrome")?.getBoundingClientRect();
+  const chromeRight = chrome?.right ?? Math.min(416, map.getContainer().clientWidth - 8);
+  const chromeBottom = chrome?.bottom ?? 240;
+  const buttonHeight = 44;
+  const overlapsChrome = pixel.x < chromeRight + 8 && pixel.y < chromeBottom + buttonHeight;
+  const offset: [number, number] = overlapsChrome ? [8, chromeBottom - pixel.y + buttonHeight + 8] : [8, -8];
   if (!marker) {
     const button = document.createElement("button");
     button.type = "button";
@@ -660,9 +667,10 @@ function placeAoiClose(
       event.stopPropagation();
       onHide();
     });
-    marker = new maplibregl.Marker({ element: button, anchor: "bottom-left", offset: [6, -6] }).setLngLat(corner).addTo(map);
+    marker = new maplibregl.Marker({ element: button, anchor: "bottom-left", offset }).setLngLat(corner).addTo(map);
     markerRef.current = marker;
   } else {
+    marker.setOffset(offset);
     marker.setLngLat(corner);
   }
 }

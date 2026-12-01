@@ -130,8 +130,6 @@ export function DiscoverApp() {
   const [measureCursor, setMeasureCursor] = useState<LngLat | null>(null);
   const [measureFinished, setMeasureFinished] = useState(false);
   const [stats, setStats] = useState<Record<string, { clear: number | null; ndvi: number | null }>>({});
-  const [flightText, setFlightText] = useState("");
-  const [flightWindow, setFlightWindow] = useState(3);
   const [ndviOn, setNdviOn] = useState(false);
   const [compareArmed, setCompareArmed] = useState<string | null>(null);
   const [comparePair, setComparePair] = useState<[string, string] | null>(null);
@@ -822,7 +820,7 @@ export function DiscoverApp() {
           onPreviewError={() => setPreviewFailed(true)}
           onNdviError={() => setNdviOn(false)}
         />
-        <div className="pointer-events-none absolute top-3 left-3 z-20 flex w-[min(400px,calc(100vw-1.5rem))] flex-col items-start gap-2">
+        <div className="map-chrome">
           <div className="pointer-events-auto w-full">
             <SearchBar inputRef={searchRef} resetKey={searchReset} onPlace={choosePlace} onCoordinate={chooseCoordinate} />
           </div>
@@ -865,25 +863,25 @@ export function DiscoverApp() {
           />
           <button
             type="button"
-            className="glass pointer-events-auto h-9 max-w-full rounded-full px-3 text-sm font-medium leading-none"
+            className="glass pointer-events-auto inline-flex h-11 max-w-full items-center rounded-full px-4 text-sm font-medium leading-none"
             disabled={!drawMode && status === "loading"}
             onClick={drawMode ? () => setDrawMode(false) : searchView}
           >
             {drawMode ? "Drag a rectangle, or click points and click the start to close. Esc cancels." : status === "loading" ? "Searching catalogs…" : viewTooBig ? "Zoom in to search this view" : "Search this area"}
           </button>
           {geometry ? (
-            <div className="glass pointer-events-auto flex max-w-full items-baseline gap-3 rounded-full px-3 py-2 text-sm leading-none">
+            <div className="glass pointer-events-auto flex max-w-full items-center gap-3 rounded-full px-3 text-sm leading-none">
               <button
                 type="button"
-                className="min-w-0 truncate bg-transparent p-0 text-left text-sm leading-none"
+                className="inline-flex h-11 min-w-0 items-center truncate bg-transparent p-0 text-left text-sm leading-none"
                 onClick={() => setAoiShown(nextAoiShown("show"))}
               >
                 {areaChipLabel(searchKind, placeLabel, formatAreaKm2(areaKm2(geometry)))}
               </button>
-              <button type="button" className="shrink-0 bg-transparent p-0 text-sm font-medium leading-none text-blue" onClick={saveArea}>{areaSaved ? "Saved" : "Save"}</button>
+              <button type="button" className="inline-flex h-11 shrink-0 items-center bg-transparent p-0 text-sm font-medium leading-none text-blue" onClick={saveArea}>{areaSaved ? "Saved" : "Save"}</button>
               <button
                 type="button"
-                className="shrink-0 bg-transparent p-0 text-sm leading-none text-muted"
+                className="inline-flex h-11 shrink-0 items-center bg-transparent p-0 text-sm leading-none text-muted"
                 onClick={clearSearch}
                 aria-label="Clear area"
               >
@@ -900,7 +898,7 @@ export function DiscoverApp() {
                 {tryCity ? (
                   <button
                     type="button"
-                    className="h-9 rounded-full bg-blue px-3 text-sm font-medium text-white"
+                    className="inline-flex h-11 items-center rounded-full bg-blue px-4 text-sm font-medium text-white"
                     onClick={() => {
                       setAoiHeld(false);
                       applyArea(boxAround(tryCity.lng, tryCity.lat, 8), tryCity.name, null);
@@ -909,7 +907,7 @@ export function DiscoverApp() {
                     Try {tryCity.name}
                   </button>
                 ) : null}
-                <button type="button" className="h-9 rounded-full bg-black/5 px-3 text-sm font-medium" onClick={() => setSourcesOpen(true)}>
+                <button type="button" className="inline-flex h-11 items-center rounded-full bg-black/5 px-4 text-sm font-medium" onClick={() => setSourcesOpen(true)}>
                   About
                 </button>
               </div>
@@ -917,7 +915,7 @@ export function DiscoverApp() {
           ) : null}
         </div>
         {selected ? (
-          <div className={`pointer-events-none absolute z-20 justify-center ${panelOpen ? "bottom-6 left-24 right-[424px] hidden md:flex" : "right-3 bottom-6 left-3 flex md:left-24"}`}>
+          <div className={`scene-card ${panelOpen ? "scene-card-panel hidden md:flex" : "flex"}`}>
             <div className="glass pointer-events-auto w-full max-w-[420px] rounded-3xl px-4 py-3">
               <div className="flex items-baseline gap-3">
                 <p className="max-w-[46%] shrink truncate text-2xl font-semibold tracking-tight">{overlayResolution(selected.resolutionLabel)}</p>
@@ -939,27 +937,27 @@ export function DiscoverApp() {
                   <Slider thumbLabel="Opacity" value={[Math.round(opacity * 100)]} min={20} max={100} step={5} onValueChange={(value) => setOpacity((value[0] ?? 60) / 100)} />
                 </label>
               ) : null}
-              <div className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-2 text-sm font-medium leading-none">
-                <button type="button" className="bg-transparent p-0 text-sm font-medium leading-none text-blue" onClick={() => setPreviewHidden((value) => !value)}>
+              <div className="mt-1 flex flex-wrap items-center gap-x-4 text-sm font-medium leading-none">
+                <button type="button" className="inline-flex h-11 items-center bg-transparent p-0 text-sm font-medium leading-none text-blue" onClick={() => setPreviewHidden((value) => !value)}>
                   {previewHidden ? "Show" : "Hide"}
                 </button>
                 {comparePair ? (
-                  <button type="button" className="bg-transparent p-0 text-sm font-medium leading-none text-blue" onClick={() => { setComparePair(null); setCompareArmed(null); }}>
+                  <button type="button" className="inline-flex h-11 items-center bg-transparent p-0 text-sm font-medium leading-none text-blue" onClick={() => { setComparePair(null); setCompareArmed(null); }}>
                     Exit
                   </button>
                 ) : null}
                 {NDVI_SOURCES.has(selected.sourceId) ? (
-                  <button type="button" aria-pressed={ndviOn} className="bg-transparent p-0 text-sm font-medium leading-none text-blue" onClick={() => setNdviOn((value) => !value)}>
+                  <button type="button" aria-pressed={ndviOn} className="inline-flex h-11 items-center bg-transparent p-0 text-sm font-medium leading-none text-blue" onClick={() => setNdviOn((value) => !value)}>
                     NDVI
                   </button>
                 ) : null}
                 {downloadHref ? (
-                  <a className="text-sm font-medium leading-none text-blue" href={downloadHref} download>
+                  <a className="inline-flex h-11 items-center text-sm font-medium leading-none text-blue" href={downloadHref} download>
                     Download
                   </a>
                 ) : null}
                 {accountLink ? (
-                  <a className="text-sm font-medium leading-none text-blue" href={accountLink.href} target="_blank" rel="noreferrer">
+                  <a className="inline-flex h-11 items-center text-sm font-medium leading-none text-blue" href={accountLink.href} target="_blank" rel="noreferrer">
                     {accountLink.label}
                   </a>
                 ) : null}
@@ -968,7 +966,7 @@ export function DiscoverApp() {
           </div>
         ) : null}
         {panelOpen ? (
-          <div className="absolute inset-x-3 bottom-3 z-30 md:inset-y-3 md:right-3 md:left-auto">
+          <div className="sheet-frame">
             <ResultsPanel
               mode={panelMode}
               status={status}
@@ -1020,10 +1018,6 @@ export function DiscoverApp() {
               areaSaved={areaSaved}
               clearById={clearById}
               ndviById={ndviById}
-              flightText={flightText}
-              flightWindow={flightWindow}
-              onFlightText={setFlightText}
-              onFlightWindow={(value) => setFlightWindow(Math.max(0, Math.min(30, Number.isFinite(value) ? Math.round(value) : 3)))}
               ndviOn={ndviOn}
               onToggleNdvi={() => setNdviOn((value) => !value)}
               compareArmed={compareArmed === selected?.id}
@@ -1045,7 +1039,7 @@ export function DiscoverApp() {
             />
           </div>
         ) : results.length > 0 ? (
-          <button type="button" className="glass absolute bottom-6 left-3 z-20 h-9 rounded-full px-3 text-sm font-medium md:left-auto md:right-3" onClick={() => { setPanelMode("results"); setPanelOpen(true); }}>
+          <button type="button" className="scene-pill glass text-sm font-medium" onClick={() => { setPanelMode("results"); setPanelOpen(true); }}>
             {results.length} scenes
           </button>
         ) : null}

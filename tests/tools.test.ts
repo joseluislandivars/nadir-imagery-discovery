@@ -3,7 +3,7 @@ import { nextAoiShown, northeastCorner } from "@/lib/aoi-view";
 import { passesCloud } from "@/lib/analysis";
 import { assessDateRange, uploadRejectionClearsOutline } from "@/lib/dates";
 import { areaFavoriteTitle, sceneFavoriteTitle } from "@/lib/favorites";
-import { displayedCloudPercent, formatCloudCover } from "@/lib/format";
+import { cloudSearchCeiling, displayedCloudPercent, formatCloudCover } from "@/lib/format";
 import { mappedEventStart, type MaxarEvent } from "@/lib/maxar";
 import { formatUtm, geodesicLengthMeters } from "@/lib/measure";
 import { writeShare } from "@/lib/share";
@@ -40,6 +40,10 @@ describe("cloud slider precision", () => {
     expect(displayedCloudPercent(0.04)).toBe(0);
     expect(passesCloud({ sourceId: "sentinel-2", cloudCover: 0.04 }, 0, null)).toBe(true);
     expect(passesCloud({ sourceId: "hls", cloudCover: 0.06 }, 0, null)).toBe(false);
+    expect(cloudSearchCeiling(0)).toBeGreaterThanOrEqual(0.04);
+    expect(cloudSearchCeiling(0)).toBeLessThan(0.05);
+    expect(formatCloudCover(0.04, true)).toBe("0%");
+    expect(displayedCloudPercent(cloudSearchCeiling(0))).toBe(0);
     expect(withinCloudLimit(scene("sentinel-1", null), 0)).toBe(true);
     expect(withinCloudLimit(scene("copernicus-dem", null), 0)).toBe(true);
   });
@@ -86,7 +90,8 @@ describe("maxar and radar overlays", () => {
   it("stretches Sentinel-1 VV into decibels", () => {
     const url = radarTileUrl("https://sentinel-s1-l1c.s3.amazonaws.com/vv.tif", 8, 1, 2);
     expect(url).toContain("expression=10*log10");
-    expect(url).toContain("rescale=-25%2C0");
+    expect(url).toContain("b1*b1");
+    expect(url).toContain("rescale=26%2C52");
   });
 });
 

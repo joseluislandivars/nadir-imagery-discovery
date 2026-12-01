@@ -58,6 +58,16 @@ summary:focus-visible,
   outline-offset: 2px;
 }
 
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --sheet-gap: max(0.75rem, var(--safe-bottom));
+  --chrome-clearance: 13.75rem;
+  --sheet-h: min(62dvh, 560px, calc(100dvh - var(--safe-top) - var(--safe-bottom) - var(--chrome-clearance)));
+}
+
 .glass {
   background: rgba(255, 255, 255, 0.82);
   backdrop-filter: saturate(180%) blur(22px);
@@ -76,6 +86,7 @@ summary:focus-visible,
   background: rgba(255, 255, 255, 0.82);
   border-radius: 8px;
   font-size: 11px;
+  max-width: min(100%, calc(100vw - 9.5rem - var(--safe-left) - var(--safe-right)));
 }
 
 .map-root .maplibregl-ctrl-scale {
@@ -83,15 +94,106 @@ summary:focus-visible,
   border-color: #1d1d1f;
   color: #1d1d1f;
   font-size: 11px;
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+
+.map-root .maplibregl-ctrl-bottom-left {
+  bottom: var(--safe-bottom);
+  left: var(--safe-left);
 }
 
 .map-root[data-sheet="open"] .maplibregl-ctrl-bottom-left {
-  bottom: calc(min(62dvh, 560px) + 16px);
+  display: none;
 }
 
 @media (min-width: 768px) {
   .map-root[data-sheet="open"] .maplibregl-ctrl-bottom-left {
+    display: block;
     bottom: 0;
+    left: 0;
+  }
+}
+
+.map-chrome {
+  position: absolute;
+  z-index: 30;
+  top: max(0.75rem, var(--safe-top));
+  left: max(0.75rem, var(--safe-left));
+  display: flex;
+  width: min(400px, calc(100vw - 1.5rem - var(--safe-left) - var(--safe-right)));
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+
+.scene-card {
+  position: absolute;
+  z-index: 20;
+  left: max(0.75rem, var(--safe-left));
+  right: max(0.75rem, var(--safe-right));
+  bottom: calc(var(--sheet-gap) + 6.25rem);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+@media (max-width: 767px) {
+  .scene-card.scene-card-panel {
+    display: none;
+  }
+}
+
+.scene-pill {
+  position: absolute;
+  z-index: 20;
+  right: max(0.75rem, var(--safe-right));
+  bottom: var(--sheet-gap);
+  height: 44px;
+  border-radius: 999px;
+  padding: 0 0.9rem;
+}
+
+.sheet-frame {
+  position: absolute;
+  z-index: 30;
+  right: max(0.75rem, var(--safe-right));
+  bottom: var(--sheet-gap);
+  left: max(0.75rem, var(--safe-left));
+}
+
+.results-sheet {
+  height: var(--sheet-h);
+  width: 100%;
+}
+
+@media (min-width: 768px) {
+  .scene-card {
+    bottom: 1.5rem;
+    left: 6rem;
+    right: 9.5rem;
+  }
+
+  .scene-card.scene-card-panel {
+    right: 27rem;
+  }
+
+  .scene-pill {
+    bottom: 1.5rem;
+    right: 0.75rem;
+  }
+
+  .sheet-frame {
+    top: 0.75rem;
+    right: 0.75rem;
+    bottom: 0.75rem;
+    left: auto;
+  }
+
+  .results-sheet {
+    height: 100%;
+    width: 400px;
   }
 }
 
@@ -104,14 +206,14 @@ summary:focus-visible,
 }
 
 .aoi-close {
-  width: 22px;
-  height: 22px;
+  width: 44px;
+  height: 44px;
   border: 0;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  background: radial-gradient(circle at center, rgba(255, 255, 255, 0.92) 11px, transparent 11.5px);
+  box-shadow: none;
   color: #1d1d1f;
-  font: 500 14px/22px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  font: 500 16px/44px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
   padding: 0;
 }
 

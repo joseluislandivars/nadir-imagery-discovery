@@ -9,6 +9,7 @@ import { planetaryCollection, sentinel1Resolution, stacItemToResult, type StacAs
 import type { AreaGeometry, ImageryResult, SearchRequest, SearchResponse, SourceStatus } from "@/lib/types";
 import { planetaryTileUrl, radarPreviewUrl, radarTileUrl, sentinelCogTileUrl } from "@/lib/tiles";
 import { HLS_UPSCALE_ASSETS, LANDSAT_UPSCALE_ASSETS, SEN2_UPSCALE_ASSETS } from "@/lib/upscale";
+import { cloudSearchCeiling } from "@/lib/format";
 import { isSafeItemId, resolvePublicHref } from "@/lib/urls";
 import { cachedItem, fetchJson, rememberItem, signPlanetaryComputer, withUpstream } from "@/lib/server/runtime";
 
@@ -349,7 +350,7 @@ function stacBody(profile: StacSourceProfile, request: SearchRequest): Record<st
   };
   if (!profile.skipDatetime) body.datetime = `${request.from}T00:00:00Z/${request.to}T23:59:59Z`;
   if (profile.cloudApplicable && request.cloudCoverMax != null && request.cloudCoverMax < 100) {
-    body.query = { "eo:cloud_cover": { lte: request.cloudCoverMax } };
+    body.query = { "eo:cloud_cover": { lte: cloudSearchCeiling(request.cloudCoverMax) } };
   }
   return body;
 }

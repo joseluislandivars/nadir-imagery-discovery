@@ -501,15 +501,22 @@ describe("full-resolution tiles", () => {
 });
 
 describe("rate limit address", () => {
-  it("uses only the platform client address", () => {
+  it("prefers the platform address and does not put visitors in one bucket", () => {
     const headers = new Headers({
       "x-forwarded-for": "203.0.113.9, 198.51.100.8",
-      "x-real-ip": "203.0.113.9",
+      "x-real-ip": "203.0.113.4",
       "x-vercel-forwarded-for": "192.0.2.10",
     });
     expect(platformClientAddress(headers)).toBe("192.0.2.10");
-    expect(platformClientAddress(new Headers({ "x-forwarded-for": "203.0.113.9" }))).toBe("shared");
-    expect(platformClientAddress(new Headers({ "x-vercel-forwarded-for": "not-an-ip" }))).toBe("shared");
+    expect(platformClientAddress(new Headers({ "x-forwarded-for": "203.0.113.9, 198.51.100.8" }))).toBe("198.51.100.8");
+    expect(platformClientAddress(new Headers({ "x-real-ip": "203.0.113.4" }))).toBe("203.0.113.4");
+    expect(platformClientAddress(new Headers({ "x-vercel-forwarded-for": "not-an-ip", "x-real-ip": "198.51.100.20" }))).toBe("198.51.100.20");
+    const first = "a".repeat(32);
+    const second = "b".repeat(32);
+    expect(platformClientAddress(new Headers({ "x-nadir-visitor": first }))).toBe(`visitor:${first}`);
+    expect(platformClientAddress(new Headers({ cookie: `nadir_rl=${second}` }))).not.toBe(platformClientAddress(new Headers({ cookie: `nadir_rl=${first}` })));
+    expect(platformClientAddress(new Headers())).not.toBe("shared");
+    expect(platformClientAddress(new Headers({ "user-agent": "one" }))).not.toBe(platformClientAddress(new Headers({ "user-agent": "two" })));
   });
 });
 

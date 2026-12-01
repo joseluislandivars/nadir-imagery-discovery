@@ -100,7 +100,7 @@ export function SearchBar({
 
   return (
     <div className="relative w-full">
-      <div className="glass flex h-11 items-center gap-2 rounded-2xl px-3">
+      <div className="glass flex h-11 items-center gap-2 rounded-full px-3">
         <Search className="h-4 w-4 shrink-0 text-muted" aria-hidden />
         <input
           ref={inputRef}

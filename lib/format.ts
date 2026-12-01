@@ -19,6 +19,13 @@ export function displayedCloudPercent(value: number): number {
   return Math.round(clamped);
 }
 
+/** Highest catalog cloud cover that still displays as within the slider. */
+export function cloudSearchCeiling(max: number): number {
+  if (max >= 100) return 100;
+  if (max < 10) return Math.min(100, max + 0.049);
+  return Math.min(100, max + 0.49);
+}
+
 export function formatCloudCover(value: number | null | undefined, applicable: boolean): string {
   if (!applicable) return "Not applicable";
   if (value == null || !Number.isFinite(value)) return "Not provided";
