@@ -11,6 +11,8 @@ import { SourcesDialog } from "@/components/sources-dialog";
 import { Toolbar } from "@/components/toolbar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { useDocumentLanguage, useFill, useLocale, useT } from "@/components/locale";
+import { shownAcquired } from "@/lib/i18n";
 import { Slider } from "@/components/ui/slider";
 import { nextAoiShown } from "@/lib/aoi-view";
 import { AOI_CLEAR_SOURCES } from "@/lib/analysis";
@@ -21,7 +23,7 @@ import { sceneAccountLink } from "@/lib/portals";
 import { assessDateRange, uploadRejectionClearsOutline } from "@/lib/dates";
 import { areaFavoriteTitle, loadFavorites, sceneFavoriteTitle, storeFavorites } from "@/lib/favorites";
 import { parseAreaFile } from "@/lib/files";
-import { areaChipLabel, defaultDateRange, formatAreaKm2, formatPointLabel } from "@/lib/format";
+import { defaultDateRange, formatAreaKm2, formatPointLabel } from "@/lib/format";
 import { AreaError, areaKm2, bboxPolygon, boxAround, centroid, geometryBBox, MAX_AREA_KM2, pointSearchGeometry, validateAndCleanGeometry } from "@/lib/geo";
 import { requestDeviceLocation } from "@/lib/locate";
 import { measureAfterContextMenu, measureAnchor, measureFeatures, measureLabel, type AreaUnit, type DistanceUnit, type LngLat, type MeasureMode } from "@/lib/measure";
@@ -84,6 +86,10 @@ type Filters = {
 };
 
 export function DiscoverApp() {
+  const t = useT();
+  const fill = useFill();
+  const locale = useLocale();
+  useDocumentLanguage();
   const tryCity = useTryCity();
   const [startup] = useState(readStartup);
   const mapRef = useRef<MapHandle>(null);
@@ -152,6 +158,7 @@ export function DiscoverApp() {
   const [shareOpen, setShareOpen] = useState(false);
   const [sharePath, setSharePath] = useState("");
   const [shareNote, setShareNote] = useState("");
+  const [shareSimplified, setShareSimplified] = useState(false);
   const [copied, setCopied] = useState(false);
   const geometryRef = useRef(geometry);
   const selectedIdRef = useRef(selectedId);
@@ -291,7 +298,7 @@ export function DiscoverApp() {
   function consumeShare() {
     if (consumedShare.current || !mapRef.current) return;
     const share = pendingShare.current;
-    if (share?.geometrySimplified) toast("The shared polygon was shortened to its bounding box.");
+    if (share?.geometrySimplified) toast(t("The shared polygon was shortened to its bounding box."));
     if (!share) {
       consumedShare.current = true;
       return;
@@ -415,7 +422,7 @@ export function DiscoverApp() {
     const item = id.slice(split + 1);
     const response = await fetch(`/api/imagery/item?source=${encodeURIComponent(source)}&item=${encodeURIComponent(item)}`);
     if (!response.ok) {
-      toast("The shared scene is not in these results.");
+      toast(t("The shared scene is not in these results."));
       return;
     }
     const body = (await response.json()) as { result: ImageryResult };
@@ -495,7 +502,7 @@ export function DiscoverApp() {
         setAoiShown(nextAoiShown("clear"));
         replaceAddress(null);
       }
-      toast.error(message);
+      toast.error(t(message));
     }
   }
 
@@ -504,7 +511,7 @@ export function DiscoverApp() {
       (point) => {
         searchPoint(point.lat, point.lng);
       },
-      (message) => toast.error(message, { duration: 14_000 }),
+      (message) => toast.error(t(message), { duration: 14_000 }),
     );
   }
 
@@ -583,13 +590,13 @@ export function DiscoverApp() {
     try {
       const geometry = bboxPolygon(bounds);
       if (areaKm2(geometry) > MAX_AREA_KM2) {
-        toast("Zoom in. Searches are limited to about 200 by 200 km.");
+        toast(t("Zoom in. Searches are limited to about 200 by 200 km."));
         return;
       }
       setAoiHeld(true);
       applyArea(geometry, "Map view", null);
     } catch (caught) {
-      toast.error(caught instanceof Error ? caught.message : "This view cannot be searched.");
+      toast.error(caught instanceof Error ? t(caught.message) : t("This view cannot be searched."));
     }
   }
 
@@ -646,7 +653,7 @@ export function DiscoverApp() {
   function remember(next: Favorite[]) {
     setFavorites(next);
     const message = storeFavorites(next);
-    if (message) toast.error(message);
+    if (message) toast.error(t(message));
   }
 
   function saveResult(result: ImageryResult) {
@@ -671,7 +678,7 @@ export function DiscoverApp() {
       },
       ...favorites,
     ]);
-    toast("Scene saved in this browser.");
+    toast(t("Scene saved in this browser."));
   }
 
   function saveArea() {
@@ -697,7 +704,7 @@ export function DiscoverApp() {
       },
       ...favorites,
     ]);
-    toast("Area saved in this browser.");
+    toast(t("Area saved in this browser."));
   }
 
   function restoreFavorite(favorite: Favorite) {
@@ -804,9 +811,9 @@ export function DiscoverApp() {
       basemap,
     });
     const note = selected?.shareAccessNote ?? "This link opens the current map view in Nadir and searches the public catalogs again. It does not sign anyone into a provider.";
-    const extra = written.geometrySimplified ? " The polygon was too long, so the link uses its bounding box." : "";
     setSharePath(written.path);
-    setShareNote(note + extra);
+    setShareNote(note);
+    setShareSimplified(written.geometrySimplified);
     setCopied(false);
     setShareOpen(true);
     window.history.replaceState(null, "", written.path);
@@ -818,7 +825,7 @@ export function DiscoverApp() {
       await navigator.clipboard.writeText(url);
       setCopied(true);
     } catch {
-      toast.error("Copy failed. Select the link and copy it manually.");
+      toast.error(t("Copy failed. Select the link and copy it manually."));
     }
   }
 
@@ -884,7 +891,7 @@ export function DiscoverApp() {
               setAoiHeld(true);
               applyArea(next, "Drawn area", null, "polygon");
             } catch (caught) {
-              toast.error(caught instanceof Error ? caught.message : "That rectangle cannot be searched.");
+              toast.error(caught instanceof Error ? t(caught.message) : t("That rectangle cannot be searched."));
               setDrawMode(false);
             }
           }}
@@ -954,7 +961,7 @@ export function DiscoverApp() {
             disabled={!drawMode && status === "loading"}
             onClick={drawMode ? () => setDrawMode(false) : searchView}
           >
-            {drawMode ? "Drag a rectangle, or click points and click the start to close. Esc cancels." : status === "loading" ? "Searching catalogs…" : viewTooBig ? "Zoom in to search this view" : "Search this area"}
+            {drawMode ? t("Drag a rectangle, or click points and click the start to close. Esc cancels.") : status === "loading" ? t("Searching catalogs…") : viewTooBig ? t("Zoom in to search this view") : t("Search this area")}
           </button>
           {geometry ? (
             <div className="glass pointer-events-auto flex max-w-full items-center gap-3 rounded-full px-3 text-sm leading-none">
@@ -963,25 +970,25 @@ export function DiscoverApp() {
                 className="inline-flex h-11 min-w-0 items-center truncate bg-transparent p-0 text-left text-sm leading-none"
                 onClick={() => setAoiShown(nextAoiShown("show"))}
               >
-                {areaChipLabel(searchKind, placeLabel, formatAreaKm2(areaKm2(geometry)))}
+                {searchKind === "point" ? (placeLabel ?? t("Location")) : `${placeLabel ? t(placeLabel) : t("Search area")} · ${formatAreaKm2(areaKm2(geometry))}`}
               </button>
-              <button type="button" className="inline-flex h-11 shrink-0 items-center bg-transparent p-0 text-sm font-medium leading-none text-blue" onClick={saveArea}>{areaSaved ? "Saved" : "Save"}</button>
+              <button type="button" className="inline-flex h-11 shrink-0 items-center bg-transparent p-0 text-sm font-medium leading-none text-blue" onClick={saveArea}>{areaSaved ? t("Saved") : t("Save")}</button>
               <button
                 type="button"
                 className="inline-flex h-11 shrink-0 items-center bg-transparent p-0 text-sm leading-none text-muted"
                 onClick={clearSearch}
-                aria-label="Clear area"
+                aria-label={t("Clear area")}
               >
-                Clear
+                {t("Clear")}
               </button>
             </div>
           ) : null}
           {drawnExport ? <FormatLinks feature={drawnExport} /> : null}
-          {notice ? <p className="glass pointer-events-auto rounded-2xl px-3 py-2 text-xs leading-5">{notice}</p> : null}
+          {notice ? <p className="glass pointer-events-auto rounded-2xl px-3 py-2 text-xs leading-5">{t(notice)}</p> : null}
           {status === "idle" && !panelOpen ? (
             <section className="idle-card glass pointer-events-auto w-full rounded-3xl p-4">
-              <h1 className="text-[17px] font-semibold tracking-tight">Find imagery for a place</h1>
-              <p className="mt-1 text-sm text-muted">Search a place, coordinates, a box, or a boundary.</p>
+              <h1 className="text-[17px] font-semibold tracking-tight">{t("Find imagery for a place")}</h1>
+              <p className="mt-1 text-sm text-muted">{t("Search a place, coordinates, a box, or a boundary.")}</p>
               <div className="mt-3 flex gap-2">
                 {tryCity ? (
                   <button
@@ -992,11 +999,11 @@ export function DiscoverApp() {
                       applyArea(boxAround(tryCity.lng, tryCity.lat, 8), tryCity.name, null);
                     }}
                   >
-                    Try {tryCity.name}
+                    {fill("Try {name}", { name: tryCity.name })}
                   </button>
                 ) : null}
                 <button type="button" className="inline-flex h-11 items-center rounded-full bg-black/5 px-4 text-sm font-medium" onClick={() => setSourcesOpen(true)}>
-                  About
+                  {t("About")}
                 </button>
               </div>
             </section>
@@ -1010,18 +1017,18 @@ export function DiscoverApp() {
                 <span className="text-muted">
                   {" "}
                   {CATALOG_BY_ID[selected.sourceId]?.label ?? selected.sourceName}
-                  {selected.acquiredLabel ? ` · ${shortDate(selected.acquiredLabel)}` : ""}
+                  {selected.acquiredAt || selected.acquiredLabel ? ` · ${shortDate(shownAcquired(selected.acquiredAt, selected.acquiredLabel, locale))}` : ""}
                 </span>
               </p>
               {preview ? (
                 <div className="mt-1 flex items-center gap-2">
-                  <span className="shrink-0 text-[11px] tabular-nums leading-none text-muted">Opacity {Math.round(opacity * 100)}%</span>
-                  <Slider compact thumbLabel="Opacity" value={[Math.round(opacity * 100)]} min={20} max={100} step={5} onValueChange={(value) => setOpacity((value[0] ?? 60) / 100)} />
+                  <span className="shrink-0 text-[11px] tabular-nums leading-none text-muted">{fill("Opacity {n}%", { n: Math.round(opacity * 100) })}</span>
+                  <Slider compact thumbLabel={t("Opacity")} value={[Math.round(opacity * 100)]} min={20} max={100} step={5} onValueChange={(value) => setOpacity((value[0] ?? 60) / 100)} />
                 </div>
               ) : null}
               <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 text-[11px] font-medium leading-none">
                 <button type="button" className="inline-flex h-7 items-center bg-transparent p-0 text-[11px] font-medium leading-none text-blue" onClick={() => setPreviewHidden((value) => !value)}>
-                  {previewHidden ? "Show" : "Hide"}
+                  {previewHidden ? t("Show") : t("Hide")}
                 </button>
                 {selected.sourceId === "hls" ? (
                   <HlsBands dense itemId={selected.itemId} areaHref={areaHref} fullHref={downloadHref} />
@@ -1029,12 +1036,12 @@ export function DiscoverApp() {
                   <ReflectanceLinks dense areaHref={areaHref} />
                 ) : areaHref && downloadHref ? (
                   <a className="inline-flex h-7 items-center text-[11px] font-medium leading-none text-blue" href={areaHref} download>
-                    Download area
+                    {t("Download area")}
                   </a>
                 ) : null}
                 {selected.sourceId === "hls" ? null : downloadHref ? (
                   <a className="inline-flex h-7 items-center text-[11px] font-medium leading-none text-blue" href={downloadHref} download>
-                    {areaHref ? "Download full scene" : "Download"}
+                    {areaHref ? t("Download full scene") : t("Download")}
                   </a>
                 ) : null}
                 {accountLink ? (
@@ -1108,17 +1115,20 @@ export function DiscoverApp() {
           </div>
         ) : results.length > 0 ? (
           <button type="button" className="scene-pill glass text-sm font-medium" onClick={() => { setPanelMode("results"); setPanelOpen(true); }}>
-            {results.length} scenes
+            {results.length === 1 ? t("1 scene") : fill("{n} scenes", { n: results.length })}
           </button>
         ) : null}
         <SourcesDialog open={sourcesOpen} onOpenChange={setSourcesOpen} />
         <Dialog open={shareOpen} onOpenChange={setShareOpen}>
           <DialogContent>
-            <DialogTitle>Share this view</DialogTitle>
-            <DialogDescription>{shareNote}</DialogDescription>
+            <DialogTitle>{t("Share this view")}</DialogTitle>
+            <DialogDescription>
+              {t(shareNote)}
+              {shareSimplified ? ` ${t("The polygon was too long, so the link uses its bounding box.")}` : ""}
+            </DialogDescription>
             <input readOnly value={typeof window === "undefined" ? sharePath : `${window.location.origin}${sharePath}`} className="mt-4 h-10 w-full rounded-xl border border-black/10 bg-white px-3 text-sm" />
             <button type="button" className="mt-3 h-10 w-full rounded-full bg-blue text-sm font-medium text-white" onClick={() => void copyShare()}>
-              {copied ? "Copied" : "Copy link"}
+              {copied ? t("Copied") : t("Copy link")}
             </button>
           </DialogContent>
         </Dialog>

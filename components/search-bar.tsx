@@ -2,6 +2,7 @@
 
 import { Search } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { LanguageToggle, useFill, useT } from "@/components/locale";
 import { interpretQuery } from "@/lib/geo";
 import type { PlaceSuggestion } from "@/lib/types";
 
@@ -16,6 +17,8 @@ export function SearchBar({
   onCoordinate: (lat: number, lng: number) => void;
   resetKey?: number;
 }) {
+  const t = useT();
+  const fill = useFill();
   const listId = useId();
   const [query, setQuery] = useState("");
   const [places, setPlaces] = useState<PlaceSuggestion[]>([]);
@@ -109,7 +112,7 @@ export function SearchBar({
           aria-expanded={listOpen}
           aria-controls={listId}
           aria-autocomplete="list"
-          placeholder="Search places or coordinates"
+          placeholder={t("Search places or coordinates")}
           className="search-field h-full w-full bg-transparent text-[15px] outline-none placeholder:text-[#8e8e93]"
           onChange={(event) => {
             const next = event.target.value;
@@ -147,7 +150,8 @@ export function SearchBar({
             }
           }}
         />
-        {busy ? <span className="text-xs text-muted">Searching</span> : null}
+        {busy ? <span className="text-xs text-muted">{t("Searching")}</span> : null}
+        <LanguageToggle />
       </div>
       {listOpen ? (
         <ul id={listId} role="listbox" className="glass absolute top-12 right-0 left-0 z-30 max-h-80 overflow-auto rounded-2xl p-1">
@@ -164,8 +168,8 @@ export function SearchBar({
                   setOpen(false);
                 }}
               >
-                <span className="block text-sm font-medium">Go to these coordinates</span>
-                <span className="text-xs text-muted">Latitude {coordinate.lat}, longitude {coordinate.lng}</span>
+                <span className="block text-sm font-medium">{t("Go to these coordinates")}</span>
+                <span className="text-xs text-muted">{fill("Latitude {lat}, longitude {lng}", { lat: coordinate.lat, lng: coordinate.lng })}</span>
               </button>
             </li>
           ) : null}
@@ -187,7 +191,7 @@ export function SearchBar({
               </li>
             );
           })}
-          {shownMessage ? <li className="px-3 py-2 text-sm text-muted">{shownMessage}</li> : null}
+          {shownMessage ? <li className="px-3 py-2 text-sm text-muted">{t(shownMessage)}</li> : null}
         </ul>
       ) : null}
     </div>

@@ -16,15 +16,17 @@ describe("Sentinel-1 RTC stack", () => {
     expect(image.getSamplesPerPixel()).toBe(2);
     expect(image.getWidth()).toBe(3);
     expect(image.getHeight()).toBe(2);
-    expect(image.getGDALNoData()).toBe(-32768);
+    expect(Number.isNaN(image.getGDALNoData())).toBe(true);
+    expect(image.fileDirectory.getValue(259)).toBe(8);
+    expect(await image.fileDirectory.loadValue("Predictor")).toBe(3);
     const metadata = String(await image.fileDirectory.loadValue("GDAL_METADATA"));
     expect(metadata).toContain("linear gamma0");
     expect(metadata.match(/linear gamma0/g)).toHaveLength(2);
     const raster = await image.readRasters({ interleave: true });
     expect(Number(raster[0])).toBeCloseTo(0.11);
     expect(Number(raster[1])).toBeCloseTo(0.03);
-    expect(Number(raster[2])).toBe(-32768);
-    expect(Number(raster[3])).toBe(-32768);
+    expect(Number.isNaN(Number(raster[2]))).toBe(true);
+    expect(Number.isNaN(Number(raster[3]))).toBe(true);
   });
 });
 

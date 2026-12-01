@@ -34,19 +34,20 @@ export function formatCloudCover(value: number | null | undefined, applicable: b
   return `${shown.toFixed(0)}%`;
 }
 
-export function formatAcquired(iso: string | null | undefined, showTime: boolean): string {
+export function formatAcquired(iso: string | null | undefined, showTime: boolean, locale: "en" | "es" = "en"): string {
   if (!iso) return "Not provided";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "Not provided";
+  const tag = locale === "es" ? "es-MX" : "en-US";
   if (!showTime) {
-    return new Intl.DateTimeFormat("en-US", {
+    return new Intl.DateTimeFormat(tag, {
       timeZone: "UTC",
       month: "short",
       day: "numeric",
       year: "numeric",
     }).format(date);
   }
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(tag, {
     timeZone: "UTC",
     month: "short",
     day: "numeric",

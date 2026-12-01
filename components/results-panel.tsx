@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ExternalLink, Info, Star, X } from "lucide-react";
 import { CATALOGS, CATALOG_BY_ID, SEARCHABLE_IDS, SOURCE_HINTS, catalogColor, sourceSelection } from "@/lib/catalog";
 import { DATE_PRESETS, activeDatePreset, presetRange } from "@/lib/dates";
-import { favoriteHeading } from "@/lib/favorites";
 import { cn } from "@/lib/cn";
 import { formatAreaKm2 } from "@/lib/format";
 import { areaKm2, geometryBBox } from "@/lib/geo";
@@ -18,6 +17,8 @@ import { CLOUD_FREE_SOURCES } from "@/lib/analysis";
 import { UPSCALE_SOURCE_IDS, upscaleModelFor } from "@/lib/upscale";
 import { visibleScenes, withinCloudLimit } from "@/lib/view-results";
 import type { AccessFilter, AreaGeometry, Favorite, ImageryResult, ResultSort, SourceStatus } from "@/lib/types";
+import { useFill, useLocale, useT } from "@/components/locale";
+import { shownAcquired, shownSceneLine, translate } from "@/lib/i18n";
 import { Slider } from "@/components/ui/slider";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
@@ -102,6 +103,9 @@ export function ResultsPanel({
   upscaleNote: { id: string; text: string } | null;
   onUpscale: (result: ImageryResult) => void;
 }) {
+  const t = useT();
+  const fill = useFill();
+  const locale = useLocale();
   const handoffs = buildCommercialCards({ center, zoom, geometry, from: dates.from, to: dates.to });
   const selectedCandidate =
     results.find((result) => result.id === selectedId) ??
@@ -135,23 +139,23 @@ export function ResultsPanel({
     <aside className="results-sheet glass pointer-events-auto flex flex-col overflow-hidden rounded-3xl">
       <header className="flex items-center gap-2 px-3 pt-3 pb-2">
         {mode === "results" && selected ? (
-          <button type="button" className="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-black/5" onClick={() => onSelect(null)} aria-label="Back to results">
+          <button type="button" className="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-black/5" onClick={() => onSelect(null)} aria-label={t("Back to results")}>
             <ChevronLeft className="h-4 w-4" />
           </button>
         ) : null}
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-[15px] font-semibold tracking-tight">
-            {mode === "favorites" ? "Favorites" : selected ? selected.sourceName : "Imagery"}
+            {mode === "favorites" ? t("Favorites") : selected ? selected.sourceName : t("Imagery")}
           </h2>
           <p className="truncate text-xs text-muted">
             {mode === "favorites"
-              ? "Saved in this browser only."
+              ? t("Saved in this browser only.")
               : selected
                 ? selected.providerName
-                : areaLabel ?? "Public catalogs for this area"}
+                : areaLabel ? t(areaLabel) : t("Public catalogs for this area")}
           </p>
         </div>
-        <button type="button" className="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-black/5" onClick={onClose} aria-label="Close panel">
+        <button type="button" className="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-black/5" onClick={onClose} aria-label={t("Close panel")}>
           <X className="h-4 w-4" />
         </button>
       </header>
@@ -171,39 +175,39 @@ export function ResultsPanel({
           />
         ) : (
           <>
-            <div className="grid grid-cols-3 rounded-full bg-black/5 p-0.5 text-sm" role="radiogroup" aria-label="Cost">
+            <div className="grid grid-cols-3 rounded-full bg-black/5 p-0.5 text-sm" role="radiogroup" aria-label={t("Cost")}>
               {(["all", "free", "paid"] as const).map((value) => (
                 <button
                   key={value}
                   type="button"
                   role="radio"
                   aria-checked={access === value}
-                  className={cn("h-11 rounded-full capitalize", access === value && "bg-white shadow-sm")}
+                  className={cn("h-11 rounded-full", access === value && "bg-white shadow-sm")}
                   onClick={() => onAccess(value)}
                 >
-                  {value}
+                  {t(value === "all" ? "All" : value === "free" ? "Free" : "Paid")}
                 </button>
               ))}
             </div>
             <div className="mt-3 flex flex-wrap gap-1">
               {DATE_PRESETS.map((preset) => (
-                <Preset key={preset.label} label={preset.label} pressed={activeDatePreset(dates) === preset.label} onClick={() => onDates(presetRange(preset))} />
+                <Preset key={preset.label} label={t(preset.label)} pressed={activeDatePreset(dates) === preset.label} onClick={() => onDates(presetRange(preset))} />
               ))}
             </div>
             <div className="mt-2 grid grid-cols-2 gap-2">
               <label className="text-xs text-muted">
-                From
+                {t("From")}
                 <input type="date" value={draftDates.from} max={draftDates.to} onChange={(event) => { if (event.target.value) editDates({ ...draftDates, from: event.target.value }); }} className="mt-1 h-11 w-full rounded-xl border border-black/10 bg-white px-2 text-sm text-ink" />
               </label>
               <label className="text-xs text-muted">
-                To
+                {t("To")}
                 <input type="date" value={draftDates.to} min={draftDates.from} onChange={(event) => { if (event.target.value) editDates({ ...draftDates, to: event.target.value }); }} className="mt-1 h-11 w-full rounded-xl border border-black/10 bg-white px-2 text-sm text-ink" />
               </label>
             </div>
             <label className={cn("mt-3 block text-xs tabular-nums text-muted", cloudOff && "pointer-events-none opacity-40")}>
-              Cloud cover up to {cloud}%
+              {fill("Cloud cover up to {n}%", { n: cloud })}
               <Slider
-                thumbLabel="Maximum cloud cover"
+                thumbLabel={t("Maximum cloud cover")}
                 value={[cloud]}
                 min={0}
                 max={100}
@@ -216,20 +220,20 @@ export function ResultsPanel({
             </label>
             <div className="mt-3 flex flex-wrap items-end gap-2">
               <label className="min-w-0 flex-1 text-xs text-muted">
-                Sort
+                {t("Sort")}
                 <select value={sort} onChange={(event) => onSort(event.target.value as ResultSort)} className="mt-1 h-11 w-full rounded-full border border-black/10 bg-white px-3 text-sm text-ink">
-                  <option value="newest">Date, newest</option>
-                  <option value="sharpest">Resolution, finest</option>
-                  <option value="clearest">Cloud cover, clearest</option>
+                  <option value="newest">{t("Date, newest")}</option>
+                  <option value="sharpest">{t("Resolution, finest")}</option>
+                  <option value="clearest">{t("Cloud cover, clearest")}</option>
                 </select>
               </label>
               <button type="button" className="inline-flex h-11 shrink-0 items-center text-xs font-medium text-blue" onClick={onSaveArea} disabled={!center}>
-                {areaSaved ? "Area saved" : "Save area"}
+                {areaSaved ? t("Area saved") : t("Save area")}
               </button>
             </div>
             <div className="mt-3">
               <div className="mb-1 flex items-center justify-between">
-                <p className="text-xs font-medium text-muted">Sources</p>
+                <p className="text-xs font-medium text-muted">{t("Sources")}</p>
                 <button
                   type="button"
                   role="switch"
@@ -237,7 +241,7 @@ export function ResultsPanel({
                   className={cn("text-xs font-medium", showFootprints ? "text-blue" : "text-muted")}
                   onClick={onToggleFootprints}
                 >
-                  Show footprints
+                  {t("Show footprints")}
                 </button>
               </div>
               <div className="grid">
@@ -260,14 +264,14 @@ export function ResultsPanel({
                           <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: catalog.color, opacity: enabled ? 1 : 0.3 }} />
                           <span className="truncate text-[13px] font-medium leading-none">{catalog.label}</span>
                         </button>
-                        {SOURCE_HINTS[catalog.id] ? <SourceHint text={SOURCE_HINTS[catalog.id]} /> : null}
+                        {SOURCE_HINTS[catalog.id] ? <SourceHint text={t(SOURCE_HINTS[catalog.id] ?? "")} /> : null}
                       </div>
-                      <span className="w-11 shrink-0 text-right text-xs leading-none tabular-nums text-muted">{statusRow?.status === "error" ? "Error" : count}</span>
+                      <span className="w-11 shrink-0 text-right text-xs leading-none tabular-nums text-muted">{statusRow?.status === "error" ? t("Error") : count}</span>
                       <button
                         type="button"
                         role="checkbox"
                         aria-checked={enabled}
-                        aria-label={`Search ${catalog.label}`}
+                        aria-label={fill("Search {name}", { name: catalog.label })}
                         className="grid h-10 w-10 shrink-0 place-items-center md:h-[34px] md:w-8"
                         onClick={() => onToggleSource(catalog.id)}
                       >
@@ -279,19 +283,19 @@ export function ResultsPanel({
               </div>
               {sources.filter((source) => source.status === "error").map((source) => (
                 <p key={source.id} className="mt-2 rounded-xl bg-[#fff4f2] px-2 py-1.5 text-xs text-[#9f2d20]">
-                  {CATALOG_BY_ID[source.id]?.label ?? source.id}: {source.message}
+                  {CATALOG_BY_ID[source.id]?.label ?? source.id}: {t(source.message ?? "")}
                 </p>
               ))}
               {sources.filter((source) => source.message && source.status === "ok").map((source) => (
-                <p key={source.id} className="mt-1 text-[11px] text-muted">{CATALOG_BY_ID[source.id]?.label}: {source.message}</p>
+                <p key={source.id} className="mt-1 text-[11px] text-muted">{CATALOG_BY_ID[source.id]?.label}: {t(source.message ?? "")}</p>
               ))}
             </div>
             <div className="mt-3">
               {status === "loading" ? <Skeleton /> : null}
-              {status === "error" && error ? <p className="rounded-xl bg-[#fff4f2] px-3 py-2 text-sm text-[#9f2d20]">{error}</p> : null}
+              {status === "error" && error ? <p className="rounded-xl bg-[#fff4f2] px-3 py-2 text-sm text-[#9f2d20]">{t(error)}</p> : null}
               {status !== "loading" && !error && access !== "paid" && scenes.length === 0 ? (
                 <p className="rounded-xl bg-black/[0.04] px-3 py-3 text-sm text-muted">
-                  No scenes. Widen the dates or the area.
+                  {t("No scenes. Widen the dates or the area.")}
                 </p>
               ) : null}
               <ul className="grid gap-1">
@@ -302,13 +306,13 @@ export function ResultsPanel({
                 ))}
               </ul>
               {accountCards.length > 0 ? (
-                <HandoffGroup title="Portals" cards={accountCards} shownId={selectedId} onSelect={onSelect} />
+                <HandoffGroup title={t("Portals")} cards={accountCards} shownId={selectedId} onSelect={onSelect} />
               ) : null}
               {quoteCards.length > 0 ? (
-                <HandoffGroup title="Quotes" cards={quoteCards} shownId={selectedId} onSelect={onSelect} />
+                <HandoffGroup title={t("Quotes")} cards={quoteCards} shownId={selectedId} onSelect={onSelect} />
               ) : null}
               <button type="button" className="mt-3 text-xs font-medium text-blue" onClick={onOpenSources}>
-                About
+                {t("About")}
               </button>
             </div>
           </>
@@ -316,6 +320,14 @@ export function ResultsPanel({
       </div>
     </aside>
   );
+}
+
+function shownFavorite(favorite: Favorite, language: "en" | "es"): string {
+  if (favorite.kind === "imagery" && favorite.result) {
+    const result = favorite.result;
+    return `${result.sourceName} · ${shownAcquired(result.acquiredAt, result.acquiredLabel, language)}`;
+  }
+  return translate(language, favorite.title);
 }
 
 function SourceHint({ text }: { text: string }) {
@@ -390,6 +402,8 @@ function SceneRow({ result, onSelect, current = false }: { result: ImageryResult
 }
 
 function SceneRowBody({ result }: { result: ImageryResult }) {
+  const t = useT();
+  const locale = useLocale();
   return (
     <>
       <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#1c1c1e] text-[10px] text-white/70">
@@ -398,17 +412,17 @@ function SceneRowBody({ result }: { result: ImageryResult }) {
           // eslint-disable-next-line @next/next/no-img-element
           <img src={result.cardImage} alt="" className="h-full w-full object-contain" />
         ) : (
-          result.catalogLink ? "Link" : result.resolutionLabel
+          result.catalogLink ? t("Link") : t(result.resolutionLabel)
         )}
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
           <span className="h-2 w-2 rounded-full" style={{ background: catalogColor(result.sourceId) }} />
           <span className="truncate text-sm font-medium">{result.catalogLink ? (CATALOG_BY_ID[result.sourceId]?.label ?? result.sourceName) : result.sourceName}</span>
-          <span className="ml-auto shrink-0 text-xs text-muted">{result.priceLabel}</span>
+          <span className="ml-auto shrink-0 text-xs text-muted">{t(result.priceLabel)}</span>
         </span>
         <span className="mt-0.5 block truncate text-[13px] text-muted">
-          {result.catalogLink ? "Not searched" : `${result.acquiredLabel} · ${result.resolutionLabel}${result.cloudCover == null ? "" : ` · ${result.cloudLabel}`}`}
+          {shownSceneLine(result, locale)}
         </span>
       </span>
     </>
@@ -440,18 +454,20 @@ function Detail({
   onUpscale: () => void;
   onSave: () => void;
 }) {
+  const t = useT();
+  const locale = useLocale();
   const download = result.assets.find((asset) => asset.role === "full" && (asset.downloadPath || asset.href));
   const upscale = UPSCALE_SOURCE_IDS.has(result.sourceId) ? upscaleModelFor(result.sourceId) : null;
   const account = sceneAccountLink(result);
   const footprint = result.footprint ? formatAreaKm2(areaKm2(result.footprint)) : null;
   const rows: [string, string][] = [
-    ["Date", result.acquiredLabel],
-    ["Resolution", result.resolutionLabel],
-    ["Cloud", result.cloudLabel],
+    ["Date", shownAcquired(result.acquiredAt, result.acquiredLabel, locale)],
+    ["Resolution", t(result.resolutionLabel)],
+    ["Cloud", t(result.cloudLabel)],
     ...(clear != null ? [["AOI clear %", `${Math.round(clear)}%`] as [string, string]] : []),
-    ["License", result.licenseName ?? "Not provided"],
-    ["Area", footprint ?? "Not provided"],
-    ...result.extras.map((extra): [string, string] => [extra.label, extra.value]),
+    ["License", t(result.licenseName ?? "Not provided")],
+    ["Area", footprint ?? t("Not provided")],
+    ...result.extras.map((extra): [string, string] => [extra.label, t(extra.value)]),
   ];
   return (
     <div>
@@ -462,7 +478,7 @@ function Detail({
       <dl className="mt-3">
         {rows.map(([label, value]) => (
           <div key={label} className="grid grid-cols-[9.75rem_1fr] gap-2 border-t border-black/6 py-2 text-[13px]">
-            <dt className="text-muted">{label}</dt>
+            <dt className="text-muted">{t(label)}</dt>
             <dd>{value}</dd>
           </div>
         ))}
@@ -471,12 +487,12 @@ function Detail({
         <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
           {result.licenseUrl ? (
             <a className="inline-flex items-center gap-1 text-xs font-medium text-blue" href={result.licenseUrl} target="_blank" rel="noreferrer">
-              License <ExternalLink className="h-3 w-3" />
+              {t("License")} <ExternalLink className="h-3 w-3" />
             </a>
           ) : null}
           {account ? (
             <a className="inline-flex items-center gap-1 text-xs font-medium text-blue" href={account.href} target="_blank" rel="noreferrer">
-              {account.label} <ExternalLink className="h-3 w-3" />
+              {t(account.label)} <ExternalLink className="h-3 w-3" />
             </a>
           ) : null}
           {upscale ? (
@@ -487,7 +503,7 @@ function Detail({
         </div>
       ) : null}
       {result.warnings.map((warning) => (
-        <p key={warning} className="mt-2 rounded-xl bg-[#fff8eb] px-3 py-2 text-xs text-[#8a5a00]">{warning}</p>
+        <p key={warning} className="mt-2 rounded-xl bg-[#fff8eb] px-3 py-2 text-xs text-[#8a5a00]">{t(warning)}</p>
       ))}
       <div className="mt-3 grid gap-2">
         {upscale ? (
@@ -502,16 +518,16 @@ function Detail({
               }}
               className="inline-flex h-11 items-center justify-center rounded-full border border-black/10 text-sm font-medium disabled:opacity-50"
             >
-              Download 4× upscale
+              {t("Download 4× upscale")}
             </button>
-            {upscale.id === "satlas" ? <p className="text-center text-[11px] text-muted">Visual only, not reflectance</p> : null}
+            {upscale.id === "satlas" ? <p className="text-center text-[11px] text-muted">{t("Visual only, not reflectance")}</p> : null}
             {upscaling ? (
               <p className="inline-flex items-center justify-center gap-2 text-xs text-muted">
                 <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-black/15 border-t-black/70" aria-hidden="true" />
-                Creating 4× file…
+                {t("Creating 4× file…")}
               </p>
             ) : upscaleNote ? (
-              <p className="text-center text-xs text-muted">{upscaleNote}</p>
+              <p className="text-center text-xs text-muted">{t(upscaleNote)}</p>
             ) : null}
           </div>
         ) : null}
@@ -529,12 +545,12 @@ function Detail({
         ) : null}
         {result.catalogLink && result.externalUrl ? (
           <a className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-black/5 text-sm font-medium" href={result.externalUrl} target="_blank" rel="noreferrer">
-            {result.externalLabel ?? "Open"} <ExternalLink className="h-4 w-4" />
+            {t(result.externalLabel ?? "Open")} <ExternalLink className="h-4 w-4" />
           </a>
         ) : null}
         <button type="button" onClick={onSave} className="inline-flex h-11 items-center justify-center gap-2 rounded-full border border-black/10 text-sm font-medium">
           <Star className={cn("h-4 w-4", saved && "fill-blue text-blue")} />
-          {saved ? "Saved scene" : "Save scene"}
+          {saved ? t("Saved scene") : t("Save scene")}
         </button>
       </div>
     </div>
@@ -542,11 +558,12 @@ function Detail({
 }
 
 function AssetLinkButton({ asset }: { asset: ImageryResult["assets"][number] }) {
+  const t = useT();
   const href = asset.downloadPath ?? asset.href;
   if (!href) return null;
   return (
     <a href={href} download className="flex h-11 items-center justify-center rounded-full bg-blue px-3 text-sm font-medium text-white">
-      Download
+      {t("Download")}
     </a>
   );
 }
@@ -560,18 +577,20 @@ function FavoritesList({
   onRestore: (favorite: Favorite) => void;
   onRemove: (id: string) => void;
 }) {
+  const t = useT();
+  const locale = useLocale();
   if (favorites.length === 0) {
-    return <p className="rounded-xl bg-black/[0.04] px-3 py-3 text-sm text-muted">Nothing saved in this browser.</p>;
+    return <p className="rounded-xl bg-black/[0.04] px-3 py-3 text-sm text-muted">{t("Nothing saved in this browser.")}</p>;
   }
   return (
     <ul className="grid gap-2">
       {favorites.map((favorite) => (
         <li key={favorite.id} className="rounded-2xl bg-black/[0.04] px-3 py-2">
           <button type="button" className="w-full text-left" onClick={() => onRestore(favorite)}>
-            <span className="block text-sm font-medium">{favoriteHeading(favorite)}</span>
-            <span className="block text-xs text-muted">{favorite.subtitle}</span>
+            <span className="block text-sm font-medium">{shownFavorite(favorite, locale)}</span>
+            <span className="block text-xs text-muted">{t(favorite.subtitle)}</span>
           </button>
-          <button type="button" className="mt-1 text-xs text-[#9f2d20]" onClick={() => onRemove(favorite.id)}>Remove</button>
+          <button type="button" className="mt-1 text-xs text-[#9f2d20]" onClick={() => onRemove(favorite.id)}>{t("Remove")}</button>
         </li>
       ))}
     </ul>
@@ -612,17 +631,18 @@ function Preset({ label, pressed, onClick }: { label: string; pressed: boolean; 
 }
 
 function SelectAll({ enabledSources, onSetAllSources }: { enabledSources: string[]; onSetAllSources: (enabled: boolean) => void }) {
+  const t = useT();
   const state = sourceSelection(enabledSources, SEARCHABLE_IDS);
   const checked = state === "all";
   return (
     <div className="flex h-10 items-center rounded-lg pr-0.5 pl-2 md:h-[34px]">
-      <span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-none">Select all</span>
+      <span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-none">{t("Select all")}</span>
       <span className="w-11 shrink-0" />
       <button
         type="button"
         role="checkbox"
         aria-checked={state === "some" ? "mixed" : checked}
-        aria-label="Select all"
+        aria-label={t("Select all")}
         className="grid h-10 w-10 shrink-0 place-items-center md:h-[34px] md:w-8"
         onClick={() => onSetAllSources(!checked)}
       >

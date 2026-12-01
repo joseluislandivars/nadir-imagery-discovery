@@ -28,6 +28,8 @@ export type GeoTiffOptions = {
   bands?: BandSpec[];
   /** Use a source file's GDAL metadata instead of building a new one. */
   gdalMetadata?: string | null;
+  /** Dataset-level GDAL metadata items, such as the Sentinel-2 BOA offset that was applied. */
+  datasetItems?: { name: string; value: string; role?: string }[];
   overviews?: boolean;
   skipStatistics?: boolean;
 };
@@ -147,6 +149,64 @@ export function planStripedGeoTiff(options: Omit<GeoTiffOptions, "samples" | "ov
     cursor += counts[index] ?? 0;
   });
   const header = new Uint8Array(pixelStart);
+  const headerView = new DataView(header.buffer);
+  header[0] = 0x49;
+  header[1] = 0x49;
+  headerView.setUint16(2, 42, true);
+  headerView.setUint32(4, 8, true);
+  writeIfd(header, { fields, pixels: new Uint8Array(), ifdBytes, overflowBytes: overflow, ifdStart: 8, pixelStart: 0, next: 0 });
+  return { header, totalBytes: cursor };
+}
+
+/** Tiled, deflate-compressed float GeoTIFF. Tile bytes are appended after `header` in tile order. */
+export function planTiledGeoTiff(options: Omit<GeoTiffOptions, "samples" | "overviews" | "gdalMetadata"> & {
+  tileWidth: number;
+  tileHeight: number;
+  tileByteCounts: number[];
+}): { header: Uint8Array; totalBytes: number } {
+  const tilesX = Math.ceil(options.width / options.tileWidth);
+  const tilesY = Math.ceil(options.height / options.tileHeight);
+  if (options.tileByteCounts.length !== tilesX * tilesY) throw new Error("Tile count does not match the image.");
+  const offsetField = longField(324, Array.from({ length: options.tileByteCounts.length }, () => 0));
+  const countField = longField(325, options.tileByteCounts);
+  const colors = bandColors(options.bands, options.channels);
+  const { photo, extra } = photometric(colors, options.channels);
+  const fields: Field[] = [
+    numberField(256, options.width),
+    numberField(257, options.height),
+    shortField(258, Array.from({ length: options.channels }, () => bits(options.kind))),
+    shortField(259, [8]),
+    shortField(262, [photo]),
+    shortField(277, [options.channels]),
+    shortField(284, [1]),
+    shortField(317, [3]),
+    numberField(322, options.tileWidth),
+    numberField(323, options.tileHeight),
+    offsetField,
+    countField,
+    shortField(339, Array.from({ length: options.channels }, () => sampleFormat(options.kind))),
+    doubleField(33550, [options.pixelX, options.pixelY, 0]),
+    doubleField(33922, [0, 0, 0, options.originX, options.originY, 0]),
+    shortField(34735, geoDirectory(options.epsg, options.citation)),
+  ];
+  if (extra.length > 0) fields.push(byteField(338, extra));
+  if (options.description) fields.push(asciiField(270, options.description));
+  if (options.citation) fields.push(asciiField(34737, options.citation));
+  const metadata = metadataXml({ ...options, samples: [], skipStatistics: true });
+  if (metadata) fields.push(asciiField(42112, metadata));
+  if (options.nodata != null) fields.push(asciiField(42113, options.nodata === "nan" ? "nan" : formatNumber(options.nodata)));
+  fields.sort((a, b) => a.tag - b.tag);
+  let overflow = 0;
+  for (const field of fields) if (field.data.byteLength > 4) overflow += field.data.byteLength + (field.data.byteLength & 1);
+  const ifdBytes = 2 + fields.length * 12 + 4;
+  const headerLength = 8 + ifdBytes + overflow;
+  let cursor = headerLength;
+  const view = new DataView(offsetField.data.buffer);
+  options.tileByteCounts.forEach((count, index) => {
+    view.setUint32(index * 4, cursor, true);
+    cursor += count;
+  });
+  const header = new Uint8Array(headerLength);
   const headerView = new DataView(header.buffer);
   header[0] = 0x49;
   header[1] = 0x49;
@@ -356,6 +416,7 @@ function metadataXml(options: GeoTiffOptions): string | null {
   if (bands.length === 0 && options.channels < 1) return null;
   const stats = options.skipStatistics ? [] : bandStatistics(options.samples, options.width, options.height, options.channels, options.nodata);
   const items: string[] = [];
+  for (const entry of options.datasetItems ?? []) items.push(item(entry.name, "", entry.role ?? "", xml(entry.value)));
   for (let index = 0; index < options.channels; index += 1) {
     const band = bands[index];
     const sample = ` sample="${index}"`;

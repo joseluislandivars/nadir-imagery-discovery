@@ -81,9 +81,19 @@ export function upscaleBandNames(model: UpscaleModel): string[] {
   return ["R", "G", "B"];
 }
 
-export function upscaleDescription(model: UpscaleModel, source: string): string {
+export function upscaleDescription(model: UpscaleModel, source: string, boaAddOffset = 0): string {
   const note = model.id === "satlas" ? `;${VISUAL_NOTE}` : "";
-  return `model=${model.name};version=${model.version};scale=${UPSCALE_SCALE};source=${source};bands=${upscaleBandNames(model).join(",")}${note}`;
+  const offset = model.id === "sen2sr" ? `;boa_add_offset=${boaAddOffset}` : "";
+  return `model=${model.name};version=${model.version};scale=${UPSCALE_SCALE};source=${source};bands=${upscaleBandNames(model).join(",")}${offset}${note}`;
+}
+
+/** Sentinel-2 L2A BOA is DN * 0.0001 + BOA_ADD_OFFSET. Nodata stays 0. */
+export function addBoaOffset(planar: Float32Array, offset: number): void {
+  if (!offset) return;
+  for (let index = 0; index < planar.length; index += 1) {
+    const value = planar[index] ?? 0;
+    if (value > 0) planar[index] = value + offset;
+  }
 }
 
 export function reflectPadPlanar(planar: Float32Array, width: number, height: number, channels: number, pad: number): Float32Array {

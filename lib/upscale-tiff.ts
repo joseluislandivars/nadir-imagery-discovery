@@ -22,9 +22,11 @@ export function writeUpscaleGeotiff(options: {
   epsg: number;
   model: UpscaleModel;
   source: string;
+  boaAddOffset?: number;
   visual?: Uint8Array;
 }): ArrayBuffer {
   const names = upscaleBandNames(options.model);
+  const boaAddOffset = options.boaAddOffset ?? 0;
   const bands: BandSpec[] = names.slice(0, options.channels).map((name) => ({
     description: name,
     color: COLORS[name] ?? "Undefined",
@@ -41,7 +43,7 @@ export function writeUpscaleGeotiff(options: {
       pixelX: options.pixelX,
       pixelY: options.pixelY,
       epsg: options.epsg,
-      description: upscaleDescription(options.model, options.source),
+      description: upscaleDescription(options.model, options.source, boaAddOffset),
       citation: upscaleCitation(options.model),
       bands,
     });
@@ -57,9 +59,10 @@ export function writeUpscaleGeotiff(options: {
     pixelX: options.pixelX,
     pixelY: options.pixelY,
     epsg: options.epsg,
-    description: upscaleDescription(options.model, options.source),
+    description: upscaleDescription(options.model, options.source, boaAddOffset),
     citation: upscaleCitation(options.model),
     nodata: "nan",
     bands,
+    datasetItems: options.model.id === "sen2sr" ? [{ name: "BOA_ADD_OFFSET", value: String(boaAddOffset), role: "offset" }] : undefined,
   });
 }

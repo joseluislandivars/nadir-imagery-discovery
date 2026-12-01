@@ -1,11 +1,15 @@
+import { open, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { deflateSync } from "node:zlib";
 import type { GeoTIFFImage } from "geotiff";
 import { AreaError } from "@/lib/geo";
-import { encodeSamples, ensureGdalTags, planStripedGeoTiff, type SampleKind } from "@/lib/geotiff-write";
+import { ensureGdalTags, planTiledGeoTiff } from "@/lib/geotiff-write";
 
-const ROWS_PER_STRIP = 64;
+const TILE = 512;
 const GAMMA0_UNITS = "linear gamma0";
 
-/** Stack VV and VH into one striped GeoTIFF. Rows are read as the response is consumed. */
+/** Stack VV and VH into one tiled, deflate-compressed GeoTIFF. */
 export async function stackRtcImages(
   vv: GeoTIFFImage,
   vh: GeoTIFFImage,
@@ -28,86 +32,161 @@ export async function stackRtcImages(
   const [minX, minY, maxX, maxY] = extent as [number, number, number, number];
   const nodataValue = vv.getGDALNoData();
   const nodata = nodataValue == null || !Number.isFinite(nodataValue) ? -32768 : nodataValue;
-  const kind = widest(kindOf(vv), kindOf(vh));
   const radiometry = await bandRadiometry(vv);
-  const plan = planStripedGeoTiff({
+  const tilesX = Math.ceil(width / TILE);
+  const tilesY = Math.ceil(height / TILE);
+  const directory = await mkdtemp(join(tmpdir(), "nadir-s1-"));
+  const tilePath = join(directory, "tiles.bin");
+  const handle = await open(tilePath, "w+");
+  const counts: number[] = [];
+  let cursor = 0;
+  try {
+    for (let tileY = 0; tileY < tilesY; tileY += 1) {
+      for (let tileX = 0; tileX < tilesX; tileX += 1) {
+        if (signal?.aborted) throw new AreaError("That download is not available.");
+        const samples = await readTile(vv, vh, tileX * TILE, tileY * TILE, width, height, nodata);
+        const compressed = deflateSync(encodeFloatPredictor(samples, TILE, TILE, 2));
+        await handle.write(compressed, 0, compressed.length, cursor);
+        counts.push(compressed.length);
+        cursor += compressed.length;
+      }
+    }
+  } catch (error) {
+    await handle.close();
+    await rm(directory, { recursive: true, force: true });
+    throw error;
+  }
+  const plan = planTiledGeoTiff({
     width,
     height,
     channels: 2,
-    kind,
+    kind: "float32",
     originX: minX,
     originY: maxY,
     pixelX: (maxX - minX) / width,
     pixelY: (maxY - minY) / height,
     epsg,
-    nodata,
-    rowsPerStrip: ROWS_PER_STRIP,
+    nodata: "nan",
+    tileWidth: TILE,
+    tileHeight: TILE,
+    tileByteCounts: counts,
     bands: [
       { description: "VV", color: "Undefined", units: GAMMA0_UNITS, ...radiometry },
       { description: "VH", color: "Undefined", units: GAMMA0_UNITS, ...radiometry },
     ],
   });
-  let row = 0;
   let headerSent = false;
+  let fileOffset = 0;
+  let closed = false;
+  const cleanup = async () => {
+    if (closed) return;
+    closed = true;
+    await handle.close().catch(() => undefined);
+    await rm(directory, { recursive: true, force: true });
+  };
   const stream = new ReadableStream<Uint8Array>({
     async pull(controller) {
-      if (signal?.aborted) {
-        controller.error(new AreaError("That download is not available."));
-        return;
+      try {
+        if (signal?.aborted) throw new AreaError("That download is not available.");
+        if (!headerSent) {
+          controller.enqueue(plan.header);
+          headerSent = true;
+          return;
+        }
+        if (fileOffset >= cursor) {
+          controller.close();
+          await cleanup();
+          return;
+        }
+        const size = Math.min(1024 * 1024, cursor - fileOffset);
+        const buffer = Buffer.alloc(size);
+        const { bytesRead } = await handle.read(buffer, 0, size, fileOffset);
+        if (!bytesRead) {
+          controller.close();
+          await cleanup();
+          return;
+        }
+        fileOffset += bytesRead;
+        controller.enqueue(buffer.subarray(0, bytesRead));
+      } catch (error) {
+        await cleanup();
+        controller.error(error instanceof AreaError ? error : new AreaError("That download is not available."));
       }
-      if (!headerSent) {
-        controller.enqueue(plan.header);
-        headerSent = true;
-        return;
-      }
-      if (row >= height) {
-        controller.close();
-        return;
-      }
-      const bottom = Math.min(height, row + ROWS_PER_STRIP);
-      const left = await readPlane(vv, width, row, bottom, nodata);
-      const right = await readPlane(vh, width, row, bottom, nodata);
-      controller.enqueue(encodeSamples(interleave(left, right, kind), kind));
-      row = bottom;
+    },
+    cancel() {
+      return cleanup();
     },
   });
   return { stream, totalBytes: plan.totalBytes };
 }
 
-async function readPlane(image: GeoTIFFImage, width: number, top: number, bottom: number, nodata: number): Promise<ArrayLike<number>> {
+async function readTile(
+  vv: GeoTIFFImage,
+  vh: GeoTIFFImage,
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+  nodata: number,
+): Promise<Float32Array> {
+  const right = Math.min(width, left + TILE);
+  const bottom = Math.min(height, top + TILE);
+  const vvValues = await readWindow(vv, left, top, right, bottom, nodata);
+  const vhValues = await readWindow(vh, left, top, right, bottom, nodata);
+  const out = new Float32Array(TILE * TILE * 2);
+  out.fill(Number.NaN);
+  const cols = right - left;
+  const rows = bottom - top;
+  for (let row = 0; row < rows; row += 1) {
+    for (let col = 0; col < cols; col += 1) {
+      const source = row * cols + col;
+      const target = (row * TILE + col) * 2;
+      out[target] = measured(vvValues[source], nodata);
+      out[target + 1] = measured(vhValues[source], nodata);
+    }
+  }
+  return out;
+}
+
+function measured(value: number | undefined, nodata: number): number {
+  if (value == null || !Number.isFinite(value) || value === nodata) return Number.NaN;
+  return value;
+}
+
+async function readWindow(image: GeoTIFFImage, left: number, top: number, right: number, bottom: number, nodata: number): Promise<ArrayLike<number>> {
   const raster = await image.readRasters({
-    window: [0, top, width, bottom],
+    window: [left, top, right, bottom],
     samples: [0],
     interleave: false,
     fillValue: nodata,
   });
   const values = Array.isArray(raster) ? raster[0] : raster;
-  if (!values || values.length !== width * (bottom - top)) throw new AreaError("That download is not available.");
+  if (!values || values.length !== (right - left) * (bottom - top)) throw new AreaError("That download is not available.");
   return values;
 }
 
-function interleave(left: ArrayLike<number>, right: ArrayLike<number>, kind: SampleKind): ArrayLike<number> {
-  const count = left.length;
-  const out = kind === "float32" ? new Float32Array(count * 2) : kind === "int16" ? new Int16Array(count * 2) : kind === "uint16" ? new Uint16Array(count * 2) : new Uint8Array(count * 2);
-  for (let index = 0; index < count; index += 1) {
-    out[index * 2] = left[index] ?? 0;
-    out[index * 2 + 1] = right[index] ?? 0;
+/** TIFF floating-point predictor, the inverse of geotiff.js predictor 3. */
+export function encodeFloatPredictor(samples: ArrayLike<number>, width: number, height: number, samplesPerPixel: number): Uint8Array {
+  const bytesPerSample = 4;
+  const stride = samplesPerPixel;
+  const rowBytes = width * samplesPerPixel * bytesPerSample;
+  const out = new Uint8Array(height * rowBytes);
+  const view = new DataView(out.buffer);
+  for (let index = 0; index < samples.length; index += 1) view.setFloat32(index * 4, samples[index] ?? Number.NaN, true);
+  for (let y = 0; y < height; y += 1) {
+    const row = out.subarray(y * rowBytes, (y + 1) * rowBytes);
+    const copy = row.slice();
+    const count = rowBytes / bytesPerSample;
+    for (let index = 0; index < count; index += 1) {
+      for (let byte = 0; byte < bytesPerSample; byte += 1) {
+        row[(bytesPerSample - byte - 1) * count + index] = copy[bytesPerSample * index + byte] ?? 0;
+      }
+    }
+    for (let index = row.length - stride - 1; index >= 0; index -= 1) {
+      row[index + stride] = ((row[index + stride] ?? 0) - (row[index] ?? 0)) & 255;
+    }
   }
   return out;
-}
-
-function kindOf(image: GeoTIFFImage): SampleKind {
-  const format = image.getSampleFormat(0);
-  const bits = image.getBitsPerSample(0);
-  if (format === 3 || bits === 32) return "float32";
-  if (format === 2) return "int16";
-  if (bits <= 8) return "uint8";
-  return "uint16";
-}
-
-function widest(left: SampleKind, right: SampleKind): SampleKind {
-  const rank: Record<SampleKind, number> = { uint8: 0, uint16: 1, int16: 2, float32: 3 };
-  return rank[left] >= rank[right] ? left : right;
 }
 
 async function bandRadiometry(image: GeoTIFFImage): Promise<{ scale?: number; offset?: number }> {
