@@ -189,7 +189,7 @@ summary:focus-visible,
   }
 
   .map-root[data-sheet="open"] .maplibregl-ctrl-bottom-right {
-    right: calc(400px + 1rem);
+    right: calc(472px + 1rem);
     bottom: max(8px, var(--safe-bottom));
   }
 }
@@ -253,6 +253,8 @@ summary:focus-visible,
 .results-sheet {
   height: var(--sheet-h);
   width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 @media (min-width: 768px) {
@@ -263,7 +265,7 @@ summary:focus-visible,
   }
 
   .scene-card.scene-card-panel {
-    right: 27rem;
+    right: calc(472px + 2rem);
   }
 
   .scene-pill {
@@ -280,7 +282,8 @@ summary:focus-visible,
 
   .results-sheet {
     height: 100%;
-    width: 400px;
+    width: 472px;
+    max-width: calc(100vw - 1.5rem);
   }
 }
 

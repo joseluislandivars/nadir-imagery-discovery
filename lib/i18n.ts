@@ -117,6 +117,7 @@ export const ES: Record<string, string> = {
   "Show 12 more": "Mostrar 12 más",
   NDVI: "NDVI",
   "Download NDVI": "Descargar NDVI",
+  "Download weather": "Descargar clima",
   "Area saved": "Área guardada",
   "Save area": "Guardar área",
   Sources: "Fuentes",
@@ -585,21 +586,21 @@ export function shownAcquired(iso: string | null, label: string, language: Local
   return formatAcquired(iso, /\d:\d/.test(label), language);
 }
 
-export function shownCloudLabel(result: ImageryResult, aoiClear?: number | null): string {
+export function shownCloudLabel(result: ImageryResult, aoiClear?: number | null, aoiCloud?: number | null): string {
   if (!AOI_CLEAR_SOURCES.has(result.sourceId)) return result.cloudLabel;
-  if (aoiClear === undefined) return result.cloudLabel;
-  const percent = sceneCloudPercent(result, aoiClear);
+  if (aoiClear === undefined && aoiCloud == null && result.sourceId !== "sentinel-2") return result.cloudLabel;
+  const percent = sceneCloudPercent(result, aoiClear, aoiCloud);
   if (percent == null) return result.cloudLabel;
   return formatCloudCover(percent, true);
 }
 
-export function shownSceneLine(result: ImageryResult, language: Locale, aoiClear?: number | null): string {
+export function shownSceneLine(result: ImageryResult, language: Locale, aoiClear?: number | null, aoiCloud?: number | null): string {
   if (result.catalogLink) return translate(language, "Not searched");
   const when = shownAcquired(result.acquiredAt, result.acquiredLabel, language);
   const resolution = translate(language, result.resolutionLabel);
-  const cloud = shownCloudLabel(result, aoiClear);
+  const cloud = shownCloudLabel(result, aoiClear, aoiCloud);
   const hasCloud = AOI_CLEAR_SOURCES.has(result.sourceId)
-    ? aoiClear != null || result.cloudCover != null
+    ? aoiClear != null || aoiCloud != null || result.cloudCover != null
     : result.cloudCover != null;
   return hasCloud ? `${when} · ${resolution} · ${translate(language, cloud)}` : `${when} · ${resolution}`;
 }

@@ -2,6 +2,7 @@ import { AOI_CLEAR_SOURCES } from "@/lib/analysis";
 import { bandPlan } from "@/lib/bands";
 import { validateAndCleanGeometry } from "@/lib/geo";
 import { sampleAoi } from "@/lib/server/aoi-sample";
+import { sclCloudForHref } from "@/lib/server/scl-cloud";
 import { allow, clientKey, jsonError } from "@/lib/server/runtime";
 import { readableAsset, sceneFeature } from "@/lib/server/search";
 import { isCatalogId, isSafeItemId } from "@/lib/urls";
@@ -26,8 +27,12 @@ export async function POST(request: Request) {
     const geometry = validateAndCleanGeometry(record.geometry);
     const feature = await sceneFeature(source, item, request.signal);
     const plan = bandPlan(source, feature?.assets);
-    if (!plan?.maskHref || !plan.maskKind) return Response.json({ clear: null });
+    if (!plan?.maskHref || !plan.maskKind) return Response.json({ clear: null, cloud: null });
     const maskHref = await readableAsset(source, plan.maskHref, request.signal);
+    if (source === "sentinel-2" && maskHref) {
+      const cloud = await sclCloudForHref(item, maskHref, geometry, request.signal);
+      return Response.json({ clear: null, cloud });
+    }
     const stats = await sampleAoi(geometry, { maskHref, maskKind: plan.maskKind }, request.signal);
     return Response.json(stats);
   } catch {

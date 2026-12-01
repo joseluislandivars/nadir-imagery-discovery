@@ -102,6 +102,69 @@ async function readWindow(href: string, bbox: BBox, signal?: AbortSignal): Promi
   return { values, lngs, lats };
 }
 
+/** Full-resolution window. Pixel centers are returned so the caller can test the polygon with all_touched false. */
+export async function readNativeWindow(href: string, bbox: BBox, signal?: AbortSignal): Promise<CogSample | null> {
+  if (!isAllowedDownloadUrl(href)) return null;
+  await acquire();
+  try {
+    return await readFullWindow(href, bbox, signal);
+  } catch {
+    return null;
+  } finally {
+    release();
+  }
+}
+
+async function readFullWindow(href: string, bbox: BBox, signal?: AbortSignal): Promise<CogSample | null> {
+  const timeout = AbortSignal.timeout(8_000);
+  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const tiff = await fromUrl(href, { headers: { "User-Agent": "Nadir/1.0" }, allowFullFile: false }, combined);
+  const image = await tiff.getImage(0);
+  const transform = crsOf(image);
+  if (!transform) return null;
+  const [west, south, east, north] = bbox;
+  const corners = [
+    transform.forward([west, south]),
+    transform.forward([east, south]),
+    transform.forward([east, north]),
+    transform.forward([west, north]),
+  ];
+  const extent = image.getBoundingBox();
+  const width = image.getWidth();
+  const height = image.getHeight();
+  if (width < 2 || height < 2 || extent.length < 4) return null;
+  const [minX, minY, maxX, maxY] = extent as [number, number, number, number];
+  const pixelX = (x: number) => ((x - minX) / (maxX - minX)) * width;
+  const pixelY = (y: number) => ((maxY - y) / (maxY - minY)) * height;
+  const xs = corners.map((corner) => pixelX(corner[0]));
+  const ys = corners.map((corner) => pixelY(corner[1]));
+  const left = clamp(Math.floor(Math.min(...xs)), 0, width - 1);
+  const right = clamp(Math.ceil(Math.max(...xs)), left + 1, width);
+  const top = clamp(Math.floor(Math.min(...ys)), 0, height - 1);
+  const bottom = clamp(Math.ceil(Math.max(...ys)), top + 1, height);
+  const windowWidth = right - left;
+  const windowHeight = bottom - top;
+  if (windowWidth < 1 || windowHeight < 1 || windowWidth * windowHeight > 1_000_000) return null;
+  const raster = await image.readRasters({ window: [left, top, right, bottom], samples: [0], fillValue: 0 });
+  const band = raster[0];
+  if (!band) return null;
+  const values = new Float64Array(windowWidth * windowHeight);
+  const lngs = new Float64Array(windowWidth * windowHeight);
+  const lats = new Float64Array(windowWidth * windowHeight);
+  for (let row = 0; row < windowHeight; row += 1) {
+    for (let column = 0; column < windowWidth; column += 1) {
+      const index = row * windowWidth + column;
+      values[index] = Number(band[index] ?? 0);
+      const x = minX + ((left + column + 0.5) / width) * (maxX - minX);
+      const y = maxY - ((top + row + 0.5) / height) * (maxY - minY);
+      const [lng, lat] = transform.inverse([x, y]);
+      lngs[index] = lng;
+      lats[index] = lat;
+    }
+  }
+  return { values, lngs, lats };
+}
+
 export function crsOf(image: GeoTIFFImage): { epsg: number; forward: (lngLat: number[]) => number[]; inverse: (xy: number[]) => number[] } | null {
   const keys = image.getGeoKeys() ?? {};
   const projected = Number(keys.ProjectedCSTypeGeoKey ?? 0);

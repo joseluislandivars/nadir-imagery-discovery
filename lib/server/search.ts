@@ -2,6 +2,9 @@ import "server-only";
 
 import maxarIndex from "@/data/maxar-events.json";
 import { LIMITATIONS, SEARCHABLE_IDS } from "@/lib/catalog";
+import { passesCloud } from "@/lib/analysis";
+import { bandPlan } from "@/lib/bands";
+import { formatCloudCover } from "@/lib/format";
 import { AreaError, areaKm2, geometriesIntersect, geometryBBox, geometryContainsPoint } from "@/lib/geo";
 import { eventToResult, eventsOverlapping, type MaxarEvent } from "@/lib/maxar";
 import { oamOriginalHref, oamRecordFromPayload, oamToResult, type OamRecord } from "@/lib/oam";
@@ -14,6 +17,7 @@ import { matchAsset } from "@/lib/hls";
 import { HLS_UPSCALE_ASSETS, LANDSAT_UPSCALE_ASSETS, SEN2_UPSCALE_ASSETS } from "@/lib/upscale";
 import { isSafeItemId, resolvePublicHref } from "@/lib/urls";
 import { cachedItem, fetchJson, rememberItem, signPlanetaryComputer, signPlanetaryComputerMany, withUpstream } from "@/lib/server/runtime";
+import { sclCloudForHref } from "@/lib/server/scl-cloud";
 
 const EARTH_SEARCH = "https://earth-search.aws.element84.com/v1/search";
 const PLANETARY_COMPUTER = "https://planetarycomputer.microsoft.com/api/stac/v1/search";
@@ -351,9 +355,13 @@ async function searchSource(
   if (!profile || !endpoint) throw new Error("Unknown catalog.");
   const page = await stacSearch(endpoint, stacBody(profile, request), signal);
   for (const feature of page.features ?? []) rememberItem(`${id}:${feature.id}`, feature);
-  const results = (page.features ?? [])
+  let results = (page.features ?? [])
     .map((feature) => stacItemToResult(profile, feature))
     .filter((result): result is ImageryResult => result != null);
+  if (id === "sentinel-2") results = await applySentinelAoiCloud(results, request, signal);
+  if (request.cloudCoverMax != null) {
+    results = results.filter((result) => passesCloud(result, request.cloudCoverMax as number, null));
+  }
   const matched = typeof page.numberMatched === "number" ? page.numberMatched : null;
   const requestedPage = request.page ?? 1;
   const cursor = cursorFromPage(page.links, results.length, matched, requestedPage);
@@ -371,6 +379,34 @@ async function searchSource(
       message: matched != null && matched > results.length ? capNote(results.length, matched) : null,
     },
   };
+}
+
+async function applySentinelAoiCloud(results: ImageryResult[], request: SearchRequest, signal?: AbortSignal): Promise<ImageryResult[]> {
+  const out = new Array<ImageryResult>(results.length);
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < results.length) {
+      const index = cursor;
+      cursor += 1;
+      const result = results[index];
+      if (!result) continue;
+      const cloud = await sentinelSceneCloud(result, request, signal);
+      out[index] = cloud == null ? result : { ...result, cloudCover: cloud, cloudLabel: formatCloudCover(cloud, true) };
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(6, results.length) }, () => worker()));
+  return out.filter((result): result is ImageryResult => result != null);
+}
+
+async function sentinelSceneCloud(result: ImageryResult, request: SearchRequest, signal?: AbortSignal): Promise<number | null> {
+  try {
+    const feature = await sceneFeature("sentinel-2", result.itemId, signal);
+    const href = await readableAsset("sentinel-2", bandPlan("sentinel-2", feature?.assets)?.maskHref ?? undefined, signal);
+    if (!href) return null;
+    return await sclCloudForHref(result.itemId, href, request.geometry, signal);
+  } catch {
+    return null;
+  }
 }
 
 function stacBody(profile: StacSourceProfile, request: SearchRequest): Record<string, unknown> {
