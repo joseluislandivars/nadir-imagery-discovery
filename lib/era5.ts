@@ -18,6 +18,9 @@ export type Era5Cell = { lat: number; lon: number };
 
 export type WeatherReady = { nldas: boolean; era5: boolean };
 
+/** Flip to true to show Download weather again. The download path stays in place. */
+export const WEATHER_DOWNLOADS = false;
+
 /** The weather button follows the source that can actually run: NLDAS on land, ERA5 elsewhere. */
 export function showWeatherButton(lat: number, lon: number, ready: boolean | WeatherReady): boolean {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
