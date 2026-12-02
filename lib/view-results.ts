@@ -1,4 +1,5 @@
 import { passesCloud, sceneCloudPercent } from "@/lib/analysis";
+import { sceneInDateRange } from "@/lib/dates";
 import type { AccessFilter, ImageryResult, ResultSort } from "@/lib/types";
 
 const CLOUD_LIMITED = new Set(["sentinel-2", "landsat", "hls"]);
@@ -21,8 +22,10 @@ export function visibleScenes(
   cloudMax = 100,
   clearById?: Record<string, number | null | undefined>,
   cloudById?: Record<string, number | null | undefined>,
+  dates?: { from: string; to: string } | null,
 ): ImageryResult[] {
   const scenes = sceneResults(results).filter((result) => {
+    if (dates && !sceneInDateRange(result, dates.from, dates.to)) return false;
     const aoiClear = clearById ? clearById[result.id] : null;
     const aoiCloud = cloudById ? cloudById[result.id] : undefined;
     if (!withinCloudLimit(result, cloudMax, aoiClear, aoiCloud)) return false;

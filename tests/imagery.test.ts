@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildCommercialCards } from "@/lib/commercial";
 import { fromGeoJSONText, fromKmlText, parseAreaFile } from "@/lib/files";
 import { TRY_CITIES, pickTryCity } from "@/lib/cities";
+import { inRangeTotal, sceneInDateRange } from "@/lib/dates";
 import { areaChipLabel, defaultDateRange, formatAreaKm2, formatPointLabel, formatResolutionMeters } from "@/lib/format";
 import { attachmentFilename, contentDisposition, isAllowedDownloadUrl, openAllowedDownload } from "@/lib/download";
 import { CATALOGS } from "@/lib/catalog";
@@ -483,6 +484,27 @@ describe("catalog normalization", () => {
     expect(orderedResults([newerCloudy, olderClear], "clearest").map((item) => item.id)).toEqual(["older", "newer"]);
     expect(visibleScenes([newerCloudy, olderClear], "all", null, "clearest").map((item) => item.id)).toEqual(["older", "newer"]);
     expect(orderedResults([newerCloudy, olderClear], "newest").map((item) => item.id)).toEqual(["newer", "older"]);
+  });
+
+  it("drops a scene acquired outside From/To from the list and from the catalog total", () => {
+    const dates = { from: "2026-02-01", to: "2026-08-31" };
+    const inside = scene("aug", { resolutionMeters: 10, cloudCover: 0, acquiredAt: "2026-08-31T17:22:00Z" });
+    const outside = {
+      ...scene("dec", { resolutionMeters: 10, cloudCover: 0, acquiredAt: "2026-12-01T17:22:00Z" }),
+      sourceName: "Sentinel-2 Collection 1 Level-2A",
+    };
+    const fromId = { ...outside, id: "from-id", acquiredAt: null, itemId: "S2C_MSIL2A_20261201T170221_N0511" };
+    const elevation = { ...inside, id: "dem", sourceId: "copernicus-dem", acquiredAt: "2021-04-22T00:00:00Z" };
+    expect(sceneInDateRange(inside, dates.from, dates.to)).toBe(true);
+    expect(sceneInDateRange(outside, dates.from, dates.to)).toBe(false);
+    expect(sceneInDateRange(fromId, dates.from, dates.to)).toBe(false);
+    expect(sceneInDateRange(elevation, dates.from, dates.to)).toBe(true);
+    expect(visibleScenes([inside, outside, fromId, elevation], "all", null, "oldest", 100, undefined, undefined, dates).map((item) => item.id)).toEqual([
+      "dem",
+      "aug",
+    ]);
+    expect(inRangeTotal(53, 0)).toBe(53);
+    expect(inRangeTotal(53, 1)).toBe(52);
   });
 
   it("keeps a coordinate only when the footprint contains it, and a polygon only when it truly intersects", () => {
