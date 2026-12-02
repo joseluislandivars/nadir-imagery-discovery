@@ -11,6 +11,21 @@ export function capNote(shown: number, matched: number): string {
   return `Showing the ${shown.toLocaleString("en-US")} newest of ${matched.toLocaleString("en-US")}.`;
 }
 
+export function cloudFilterNote(shown: number, matched: number): string {
+  return `${shown.toLocaleString("en-US")} of ${matched.toLocaleString("en-US")} scenes match the cloud filter`;
+}
+
+export function isCountNote(message: string | null | undefined): boolean {
+  if (!message) return false;
+  return message.startsWith("Showing the ") || message.includes("scenes match the cloud filter");
+}
+
+/** Once the catalog is exhausted, a short list is what passed the cloud limit, not a newer slice. */
+export function sourceCountNote(shown: number, matched: number, cloudLimited: boolean, catalogExhausted: boolean): string {
+  if (cloudLimited && catalogExhausted && shown < matched) return cloudFilterNote(shown, matched);
+  return capNote(shown, matched);
+}
+
 /** Oldest pages the catalog ascending. Every other sort keeps the newest scenes first. */
 export function sortDirection(sort: ResultSort | null | undefined): "asc" | "desc" {
   return sort === "oldest" ? "asc" : "desc";

@@ -2,13 +2,13 @@ import "server-only";
 
 import maxarIndex from "@/data/maxar-events.json";
 import { LIMITATIONS, SEARCHABLE_IDS } from "@/lib/catalog";
-import { passesCloud } from "@/lib/analysis";
+import { cloudSourcesOnly, passesCloud } from "@/lib/analysis";
 import { bandPlan } from "@/lib/bands";
 import { AreaError, areaKm2, geometriesIntersect, geometryBBox, geometryContainsPoint } from "@/lib/geo";
 import { eventToResult, eventsOverlapping, type MaxarEvent } from "@/lib/maxar";
 import { oamOriginalHref, oamRecordFromPayload, oamToResult, type OamRecord } from "@/lib/oam";
 import { planetaryCollection, stacItemToResult, type StacAsset, type StacFeature, type StacSourceProfile } from "@/lib/stac";
-import { PAGE_SIZE, capNote, cursorFromPage, sortDirection, type PageCursor } from "@/lib/search-page";
+import { PAGE_SIZE, cursorFromPage, isCountNote, sortDirection, sourceCountNote, type PageCursor } from "@/lib/search-page";
 import type { AreaGeometry, BBox, ImageryResult, SearchRequest, SearchResponse, SourceStatus } from "@/lib/types";
 import { planetaryTileUrl, sentinel1FalseColorUrl, sentinel1PreviewUrl, sentinelCogTileUrl } from "@/lib/tiles";
 import { rtcStretch } from "@/lib/server/radar-stretch";
@@ -179,15 +179,16 @@ export async function searchImagery(request: SearchRequest, signal?: AbortSignal
       try {
         const hit = await withUpstream(() => searchSource(id, request, signal));
         const results = hit.results.filter((result) => footprintMatches(result, request));
-        const capped = hit.status.message?.startsWith("Showing the ") ?? false;
         const shown = results.length;
         const matched = hit.status.matched;
         const message = filteredMessage(
-          capped && matched != null && shown < matched ? capNote(shown, matched) : hit.status.message,
+          isCountNote(hit.status.message) && matched != null && shown < matched
+            ? sourceCountNote(shown, matched, cloudLimited(id, request), !hit.status.more)
+            : hit.status.message,
           shown,
           request,
         );
-        const more = Boolean(message?.startsWith("Showing the ")) && hit.status.more && (matched == null || shown < matched);
+        const more = isCountNote(message) && hit.status.more && (matched == null || shown < matched);
         return {
           id,
           ok: true as const,
@@ -387,7 +388,7 @@ async function searchSource(
   }
   results = orderedResults(results, request.sort ?? "newest");
   const matched = page && typeof page.numberMatched === "number" ? page.numberMatched : null;
-  const more = cursor.token != null || cursor.page != null;
+  const catalogMore = (cursor.token != null || cursor.page != null) && (matched == null || results.length < matched);
   return {
     results,
     status: {
@@ -395,10 +396,13 @@ async function searchSource(
       status: "ok",
       matched,
       returned: results.length,
-      more: more && (matched == null || results.length < matched),
+      more: catalogMore,
       token: cursor.token,
       nextPage: cursor.page,
-      message: matched != null && matched > results.length ? capNote(results.length, matched) : null,
+      message:
+        matched != null && matched > results.length
+          ? sourceCountNote(results.length, matched, cloudLimited(id, request), !catalogMore)
+          : null,
     },
   };
 }
@@ -579,8 +583,12 @@ function footprintMatches(result: ImageryResult, request: SearchRequest): boolea
   return true;
 }
 
+function cloudLimited(sourceId: string, request: SearchRequest): boolean {
+  return cloudSourcesOnly(sourceId) && request.cloudCoverMax != null && request.cloudCoverMax < 100;
+}
+
 function filteredMessage(message: string | null, returned: number, request: SearchRequest): string | null {
-  if (!request.match || returned > 0 || !message?.startsWith("Showing the")) return message;
+  if (!request.match || returned > 0 || !isCountNote(message)) return message;
   return null;
 }
 

@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { useDocumentLanguage, useFill, useLocale, useT } from "@/components/locale";
 import { shownAcquired } from "@/lib/i18n";
 import { supportsNdvi } from "@/lib/ndvi";
-import { capNote, pageContinues } from "@/lib/search-page";
+import { isCountNote, pageContinues, sourceCountNote } from "@/lib/search-page";
 import { Slider } from "@/components/ui/slider";
 import { nextAoiShown } from "@/lib/aoi-view";
 import { AOI_CLEAR_SOURCES } from "@/lib/analysis";
@@ -593,7 +593,7 @@ export function DiscoverApp() {
     viewPrefs.current = { ...viewPrefs.current, sort: value };
     setSources((rows) =>
       rows.map((row) => {
-        const partial = row.matched != null && row.returned < row.matched && Boolean(row.message?.startsWith("Showing the "));
+        const partial = row.matched != null && row.returned < row.matched && isCountNote(row.message);
         return { ...row, token: null, nextPage: partial ? 1 : null, more: partial };
       }),
     );
@@ -640,7 +640,8 @@ export function DiscoverApp() {
         const matched = incoming?.matched ?? current.matched;
         const cursor = { token: incoming?.token ?? null, page: incoming?.nextPage ?? null };
         const more = pageContinues(cursor, shown, matched);
-        const message = matched != null && shown < matched ? capNote(shown, matched) : null;
+        const cloudLimited = AOI_CLEAR_SOURCES.has(sourceId) && (filtersRef.current.cloud ?? 100) < 100;
+        const message = matched != null && shown < matched ? sourceCountNote(shown, matched, cloudLimited, !more) : null;
         setSources((rows) =>
           rows.map((row) =>
             row.id === sourceId

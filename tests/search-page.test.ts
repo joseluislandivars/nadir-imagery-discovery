@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { capNote, cursorFromPage, pageContinues, sortDirection } from "@/lib/search-page";
+import { capNote, cloudFilterNote, cursorFromPage, pageContinues, sortDirection, sourceCountNote } from "@/lib/search-page";
 
 describe("catalog pages", () => {
   it("keeps the existing newest cap note and pages oldest first", () => {
     expect(capNote(12, 43)).toBe("Showing the 12 newest of 43.");
     expect(capNote(24, 43)).toBe("Showing the 24 newest of 43.");
+    expect(cloudFilterNote(6, 23)).toBe("6 of 23 scenes match the cloud filter");
+    expect(sourceCountNote(6, 23, true, true)).toBe("6 of 23 scenes match the cloud filter");
+    expect(sourceCountNote(12, 23, true, false)).toBe("Showing the 12 newest of 23.");
+    expect(sourceCountNote(6, 23, false, true)).toBe("Showing the 6 newest of 23.");
     expect(sortDirection("oldest")).toBe("asc");
     expect(sortDirection("newest")).toBe("desc");
     expect(sortDirection("sharpest")).toBe("desc");

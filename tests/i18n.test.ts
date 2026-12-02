@@ -56,6 +56,9 @@ describe("language", () => {
       expect(ES[key]?.length).toBeGreaterThan(0);
       expect(PT[key]?.length).toBeGreaterThan(0);
     }
+    expect(translate("en", "6 of 23 scenes match the cloud filter")).toBe("6 of 23 scenes match the cloud filter");
+    expect(translate("es", "6 of 23 scenes match the cloud filter")).toBe("6 de 23 escenas cumplen el filtro de nubes");
+    expect(translate("pt", "6 of 23 scenes match the cloud filter")).toBe("6 de 23 cenas atendem ao filtro de nuvens");
     expect(translate("es", "Show 12 more")).toBe("Mostrar 12 más");
     expect(translate("pt", "Show 12 more")).toBe("Mostrar mais 12");
     expect(translate("pt", "Preparing file…")).toBe("Preparando arquivo…");
