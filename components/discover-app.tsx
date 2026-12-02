@@ -22,7 +22,7 @@ import { CATALOG_BY_ID, HANDOFF_IDS, SEARCHABLE_IDS } from "@/lib/catalog";
 import { pickTryCity, type TryCity } from "@/lib/cities";
 import { buildCommercialCards, type PortalView } from "@/lib/commercial";
 import { sceneAccountLink } from "@/lib/portals";
-import { assessDateRange, uploadRejectionClearsOutline } from "@/lib/dates";
+import { assessDateRange, sceneInDateRange, uploadRejectionClearsOutline } from "@/lib/dates";
 import { areaFavoriteTitle, loadFavorites, sceneFavoriteTitle, storeFavorites } from "@/lib/favorites";
 import { parseAreaFile } from "@/lib/files";
 import { defaultDateRange, formatAreaKm2, formatPointLabel } from "@/lib/format";
@@ -421,7 +421,8 @@ export function DiscoverApp() {
       const body = (await response.json()) as SearchResponse & { error?: string };
       if (id !== requestId.current) return;
       if (!response.ok) throw new Error(body.error || "The imagery search failed.");
-      setResults((current) => (merge ? mergeResults(current, body.results) : body.results));
+      const incoming = resultsInRange(body.results, filters.dates);
+      setResults((current) => (merge ? mergeResults(resultsInRange(current, filters.dates), incoming) : incoming));
       setSources(body.sources);
       setStatus("ready");
       loadedCloud.current = filters.cloud;
@@ -438,7 +439,13 @@ export function DiscoverApp() {
   }
 
   async function revealItem(id: string, current: ImageryResult[]) {
-    if (current.some((result) => result.id === id) || HANDOFF_IDS.includes(id)) {
+    const dates = filtersRef.current.dates;
+    const known = current.find((result) => result.id === id);
+    if (known && !sceneInDateRange(known, dates.from, dates.to)) {
+      dropOutsideScene();
+      return;
+    }
+    if (known || HANDOFF_IDS.includes(id)) {
       setSelectedId(id);
       setPreviewHidden(false);
       return;
@@ -453,9 +460,21 @@ export function DiscoverApp() {
       return;
     }
     const body = (await response.json()) as { result: ImageryResult };
-    setResults((existing) => [body.result, ...existing.filter((result) => result.id !== body.result.id)]);
+    if (!sceneInDateRange(body.result, dates.from, dates.to)) {
+      dropOutsideScene();
+      return;
+    }
+    setResults((existing) => [body.result, ...resultsInRange(existing, dates).filter((result) => result.id !== body.result.id)]);
     setSelectedId(body.result.id);
     setPreviewHidden(false);
+  }
+
+  function dropOutsideScene() {
+    setSelectedId(null);
+    setDetailOpen(false);
+    setPreviewHidden(true);
+    const area = geometryRef.current;
+    if (area) syncAddress(area, null);
   }
 
   function applyArea(next: AreaGeometry, label: string | null, note: string | null, kind: SearchMatch = "area") {
@@ -635,7 +654,7 @@ export function DiscoverApp() {
       if (!response.ok) throw new Error(body.error || "The imagery search failed.");
       const incoming = body.sources.find((source) => source.id === sourceId);
       setResults((existing) => {
-        const merged = mergeResults(existing, body.results);
+        const merged = resultsInRange(mergeResults(existing, body.results), filtersRef.current.dates);
         const shown = merged.filter((result) => result.sourceId === sourceId && !result.catalogLink).length;
         const matched = incoming?.matched ?? current.matched;
         const cursor = { token: incoming?.token ?? null, page: incoming?.nextPage ?? null };
@@ -1033,7 +1052,7 @@ export function DiscoverApp() {
   const measureText = measureOpen || measureKept ? measureLabel(measureMode, measurePoints, measureCursor, measureFinished, distanceUnit, areaUnit) : null;
   const measureAt = measureOpen || measureKept ? measureAnchor(measureMode, measurePoints, measureCursor, measureFinished) : null;
   const footprints: MapFootprint[] = results
-    .filter((result) => result.footprint && withinCloudLimit(result, cloud, geometry ? clearById[result.id] : null, geometry ? cloudById[result.id] : null))
+    .filter((result) => sceneInDateRange(result, dates.from, dates.to) && result.footprint && withinCloudLimit(result, cloud, geometry ? clearById[result.id] : null, geometry ? cloudById[result.id] : null))
     .map((result) => ({
       id: result.id,
       sourceId: result.sourceId,
@@ -1325,6 +1344,10 @@ export function DiscoverApp() {
 function isTinyArea(geometry: AreaGeometry): boolean {
   const km2 = areaKm2(geometry);
   return km2 > 0 && km2 < 0.01;
+}
+
+function resultsInRange(results: ImageryResult[], dates: { from: string; to: string }): ImageryResult[] {
+  return results.filter((result) => sceneInDateRange(result, dates.from, dates.to));
 }
 
 function mergeResults(current: ImageryResult[], incoming: ImageryResult[]): ImageryResult[] {

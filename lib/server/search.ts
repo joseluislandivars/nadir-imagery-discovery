@@ -17,6 +17,7 @@ import { HLS_UPSCALE_ASSETS, LANDSAT_UPSCALE_ASSETS, SEN2_UPSCALE_ASSETS } from 
 import { isSafeItemId, resolvePublicHref } from "@/lib/urls";
 import { cachedItem, fetchJson, rememberItem, signPlanetaryComputer, signPlanetaryComputerMany, withUpstream } from "@/lib/server/runtime";
 import { sclCloudForHref } from "@/lib/server/scl-cloud";
+import { inRangeTotal, sceneInDateRange } from "@/lib/dates";
 import { orderedResults } from "@/lib/view-results";
 
 const EARTH_SEARCH = "https://earth-search.aws.element84.com/v1/search";
@@ -360,6 +361,7 @@ async function searchSource(
   let requestedPage = request.page ?? 1;
   let cursor: PageCursor = { token: null, page: null };
   let seenCursor = "";
+  let droppedOutside = 0;
   for (let guard = 0; results.length < PAGE_SIZE && guard < 4; guard += 1) {
     page = await stacSearch(endpoint, body, signal);
     for (const feature of page.features ?? []) rememberItem(`${id}:${feature.id}`, feature);
@@ -367,6 +369,11 @@ async function searchSource(
     let batch = (page.features ?? [])
       .map((feature) => stacItemToResult(profile, feature))
       .filter((result): result is ImageryResult => result != null);
+    if (!profile.skipDatetime) {
+      const dated = batch.filter((result) => sceneInDateRange(result, request.from, request.to));
+      droppedOutside += batch.length - dated.length;
+      batch = dated;
+    }
     if (id === "sentinel-2") batch = await applySentinelAoiCloud(batch, request, signal);
     if (request.cloudCoverMax != null) {
       batch = batch.filter((result) => passesCloud(result, request.cloudCoverMax as number, null, result.areaCloudCover));
@@ -387,7 +394,7 @@ async function searchSource(
     body = next;
   }
   results = orderedResults(results, request.sort ?? "newest");
-  const matched = page && typeof page.numberMatched === "number" ? page.numberMatched : null;
+  const matched = inRangeTotal(page && typeof page.numberMatched === "number" ? page.numberMatched : null, droppedOutside);
   const catalogMore = (cursor.token != null || cursor.page != null) && (matched == null || results.length < matched);
   return {
     results,

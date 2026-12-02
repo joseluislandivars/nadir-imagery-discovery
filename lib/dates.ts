@@ -41,6 +41,36 @@ export function assessDateRange(
   return { complete: true, error: null };
 }
 
+const UNDATED_SOURCES = new Set(["copernicus-dem"]);
+
+/** Calendar day of a scene, from its timestamp or an 8-digit date in the item id. */
+export function sceneDay(result: { acquiredAt: string | null; itemId?: string }): string | null {
+  if (result.acquiredAt) {
+    const day = result.acquiredAt.slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
+  }
+  const match = /(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])/.exec(result.itemId ?? "");
+  return match ? `${match[1]}-${match[2]}-${match[3]}` : null;
+}
+
+/** Elevation tiles and provider links are not satellite passes. A dated scene must fall on from..to. */
+export function sceneInDateRange(
+  result: { sourceId: string; acquiredAt: string | null; itemId?: string; catalogLink?: boolean },
+  from: string,
+  to: string,
+): boolean {
+  if (result.catalogLink || UNDATED_SOURCES.has(result.sourceId)) return true;
+  const day = sceneDay(result);
+  if (!day) return true;
+  return day >= from && day <= to;
+}
+
+/** STAC numberMatched counts the datetime query. Subtract passes that still arrived outside it. */
+export function inRangeTotal(matched: number | null, dropped: number): number | null {
+  if (matched == null) return null;
+  return Math.max(0, matched - dropped);
+}
+
 /** A rejected polygon upload should not keep another polygon on the map. */
 export function uploadRejectionClearsOutline(message: string): boolean {
   return /too large to search|spans too much of the globe|too many vertices/i.test(message);

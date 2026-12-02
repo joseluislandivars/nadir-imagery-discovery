@@ -132,7 +132,7 @@ export function ResultsPanel({
   }
   const shown = selectedCandidate && withinCloudLimit(selectedCandidate, cloud, selectedCandidate ? readings[selectedCandidate.id] : null, selectedCandidate ? clouds[selectedCandidate.id] : null) ? selectedCandidate : null;
   const selected = detailOpen ? shown : null;
-  const scenes = visibleScenes(results, access, sourceFocus, sort, cloud, readings, clouds);
+  const scenes = visibleScenes(results, access, sourceFocus, sort, cloud, readings, clouds, dates);
   const cloudOff = CLOUD_FREE_SOURCES.has(sourceFocus ?? "");
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [downloading, setDownloading] = useState(false);
