@@ -478,6 +478,7 @@ export const PT: Record<string, string> = {
 
 export const PT_PATTERNS: { pattern: RegExp; replace: string }[] = [
   { pattern: /^Showing the (.+) newest of (.+)\.$/, replace: "Mostrando as $1 mais recentes de $2." },
+  { pattern: /^([\d,]+) of ([\d,]+) scenes match the cloud filter$/, replace: "$1 de $2 cenas atendem ao filtro de nuvens" },
   {
     pattern: /^No open-data events in these dates\. The bundled event list was generated (.+)\.$/,
     replace: "Não há eventos de dados abertos nestas datas. A lista incluída foi gerada em $1.",
