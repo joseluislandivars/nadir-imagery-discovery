@@ -9,6 +9,7 @@ import {
   era5Wea,
   relativeHumidityFromDewpoint,
   cdsJobLocation,
+  WEATHER_DOWNLOADS,
   showWeatherButton,
   type Era5Hour,
 } from "@/lib/era5";
@@ -38,6 +39,7 @@ describe("ERA5 weather", () => {
   });
 
   it("uses NLDAS on land and ERA5 only where that grid has no land", () => {
+    expect(WEATHER_DOWNLOADS).toBe(false);
     expect(showWeatherButton(27.67134, -97.38903, false)).toBe(true);
     expect(showWeatherButton(-23.55, -46.63, false)).toBe(false);
     expect(showWeatherButton(-23.55, -46.63, true)).toBe(true);

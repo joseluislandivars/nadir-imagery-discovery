@@ -28,7 +28,7 @@ import { parseAreaFile } from "@/lib/files";
 import { defaultDateRange, formatAreaKm2, formatPointLabel } from "@/lib/format";
 import { AreaError, aoiCacheKey, areaKm2, bboxPolygon, boxAround, centroid, geometryBBox, MAX_AREA_KM2, pointSearchGeometry, validateAndCleanGeometry } from "@/lib/geo";
 import { requestDeviceLocation } from "@/lib/locate";
-import { showWeatherButton } from "@/lib/era5";
+import { WEATHER_DOWNLOADS, showWeatherButton } from "@/lib/era5";
 import { measureAfterContextMenu, measureAnchor, measureFeatures, measureLabel, type AreaUnit, type DistanceUnit, type LngLat, type MeasureMode } from "@/lib/measure";
 import { areaAttributes, geometryFile, measurementFeature, type ExportFeature } from "@/lib/geometry-export";
 import { aoiExceedsUpscale, upscaleRequestOpen } from "@/lib/upscale";
@@ -1183,7 +1183,7 @@ export function DiscoverApp() {
               </button>
             </div>
           ) : null}
-          {weatherAt && showWeatherButton(weatherAt.lat, weatherAt.lon, weatherReady) ? (
+          {WEATHER_DOWNLOADS && weatherAt && showWeatherButton(weatherAt.lat, weatherAt.lon, weatherReady) ? (
             <button
               type="button"
               className="glass pointer-events-auto inline-flex h-11 items-center rounded-full px-4 text-sm font-medium leading-none disabled:opacity-60"
