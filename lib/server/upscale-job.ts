@@ -11,7 +11,9 @@ import {
   UPSCALE_OVERLAP,
   UPSCALE_PAD,
   UPSCALE_SCALE,
+  UPSCALE_MAX_RUNNING,
   UPSCALE_TILE,
+  upscaleQueueAccepts,
   addBoaOffset,
   blendUpscale,
   clampReflectanceFloor,
@@ -42,7 +44,15 @@ function loadOrt(): Promise<OrtModule> {
 }
 
 const sessions = new Map<string, Promise<OrtSession>>();
-let gate: Promise<unknown> = Promise.resolve();
+let running = 0;
+const waiting: Array<() => void> = [];
+
+export class UpscaleBusyError extends Error {
+  constructor() {
+    super("busy");
+    this.name = "UpscaleBusyError";
+  }
+}
 
 export async function runUpscale(
   source: string,
@@ -51,7 +61,8 @@ export async function runUpscale(
   model: UpscaleModel,
   signal?: AbortSignal,
 ): Promise<ArrayBuffer | null> {
-  return exclusive(async () => {
+  await acquireUpscale();
+  try {
     if (signal?.aborted) return null;
     const inputs = await upscaleInputs(source, item, signal);
     if (!inputs) return null;
@@ -107,7 +118,9 @@ export async function runUpscale(
       source,
       boaAddOffset,
     });
-  });
+  } finally {
+    releaseUpscale();
+  }
 }
 
 function sessionFor(model: UpscaleModel): Promise<OrtSession> {
@@ -147,11 +160,21 @@ async function verifiedUpscaleOnnx(id: "sen2sr" | "satlas"): Promise<string> {
   return onnx;
 }
 
-function exclusive<T>(job: () => Promise<T>): Promise<T> {
-  const run = gate.then(job, job);
-  gate = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  return run;
+function acquireUpscale(): Promise<void> {
+  if (running < UPSCALE_MAX_RUNNING) {
+    running += 1;
+    return Promise.resolve();
+  }
+  if (!upscaleQueueAccepts(running, waiting.length)) return Promise.reject(new UpscaleBusyError());
+  return new Promise((resolve) => {
+    waiting.push(() => {
+      running += 1;
+      resolve();
+    });
+  });
+}
+
+function releaseUpscale() {
+  running = Math.max(0, running - 1);
+  waiting.shift()?.();
 }

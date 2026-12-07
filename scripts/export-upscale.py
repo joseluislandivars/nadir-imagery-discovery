@@ -9,6 +9,7 @@ Usage: python3 scripts/export-upscale.py [output-dir]
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import sys
 import urllib.request
@@ -23,7 +24,9 @@ OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "models"
 CACHE = Path("/tmp/upscale-src")
 SEN2_BASE = "https://huggingface.co/tacofoundation/SEN2SR/resolve/main/SEN2SRLite/main"
 SATLAS_URL = "https://storage.googleapis.com/satlas-satellite-super-resolution/esrgan_1S2.pth"
-CNN_URL = "https://raw.githubusercontent.com/ESAOpenSR/sen2sr/main/sen2sr/models/opensr_baseline/cnn.py"
+CNN_COMMIT = "f564fcff9cfc087978d6b85a377e831fafc2e572"
+CNN_SHA256 = "e60014894000bb5f8fb00354fe7aa6761323841a80a072cb4e61773e7f268fda"
+CNN_URL = f"https://raw.githubusercontent.com/ESAOpenSR/sen2sr/{CNN_COMMIT}/sen2sr/models/opensr_baseline/cnn.py"
 
 
 def fetch(url: str, dest: Path) -> None:
@@ -34,9 +37,24 @@ def fetch(url: str, dest: Path) -> None:
     urllib.request.urlretrieve(url, dest)
 
 
+def sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def fetch_pinned(url: str, dest: Path, expected: str) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if not dest.exists() or sha256_file(dest) != expected:
+        print(f"download {dest.name}", flush=True)
+        urllib.request.urlretrieve(url, dest)
+    if sha256_file(dest) != expected:
+        dest.unlink(missing_ok=True)
+        raise RuntimeError("SEN2SR CNN source did not match the pinned hash.")
+
+
 def load_cnn():
-    fetch(CNN_URL, CACHE / "cnn.py")
-    spec = importlib.util.spec_from_file_location("sen2cnn", CACHE / "cnn.py")
+    dest = CACHE / "cnn.py"
+    fetch_pinned(CNN_URL, dest, CNN_SHA256)
+    spec = importlib.util.spec_from_file_location("sen2cnn", dest)
     if spec is None or spec.loader is None:
         raise RuntimeError("Could not load the SEN2SR CNN source.")
     module = importlib.util.module_from_spec(spec)

@@ -1,8 +1,8 @@
 import { validateAndCleanGeometry } from "@/lib/geo";
 import { upscaleModelFor } from "@/lib/upscale";
 import { contentDisposition } from "@/lib/download";
-import { allow, clientKey } from "@/lib/server/runtime";
-import { runUpscale } from "@/lib/server/upscale-job";
+import { allow, clientKey, jsonError } from "@/lib/server/runtime";
+import { runUpscale, UpscaleBusyError } from "@/lib/server/upscale-job";
 import { isCatalogId, isSafeItemId } from "@/lib/urls";
 
 export async function POST(request: Request) {
@@ -31,7 +31,8 @@ export async function POST(request: Request) {
         "X-Content-Type-Options": "nosniff",
       },
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof UpscaleBusyError) return jsonError("Too many download links. Wait a moment and try again.", 503);
     return new Response(null, { status: 502 });
   }
 }

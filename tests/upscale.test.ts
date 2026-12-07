@@ -3,11 +3,14 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fromArrayBuffer } from "geotiff";
 import { describe, expect, it } from "vitest";
+import { readCached, writeCached, type Timed } from "@/lib/bounded-cache";
 import { UPSCALE_BLOCKED_BYTES, UPSCALE_MODEL_FILES } from "@/lib/upscale-models";
 import { removePhaseGrid } from "@/lib/sen2-phase-grid";
 import { writeUpscaleGeotiff } from "@/lib/upscale-tiff";
 import {
+  UPSCALE_MAX_WAITING,
   UPSCALE_SCALE,
+  upscaleQueueAccepts,
   blendUpscale,
   centerWindow,
   clampReflectanceFloor,
@@ -30,6 +33,25 @@ import {
   upscaleRequestOpen,
   windowAffine,
 } from "@/lib/upscale";
+
+describe("bounded caches and the upscale queue", () => {
+  it("forgets expired entries and keeps only the newest keys", () => {
+    const map = new Map<string, Timed<string>>();
+    writeCached(map, "a", "one", 0, 2);
+    writeCached(map, "b", "two", 1, 2);
+    writeCached(map, "c", "three", 2, 2);
+    expect([...map.keys()]).toEqual(["b", "c"]);
+    expect(readCached(map, "b", 2, 10)).toBe("two");
+    expect(readCached(map, "b", 20, 10)).toBeUndefined();
+    expect(map.has("b")).toBe(false);
+  });
+
+  it("turns away an upscale when one job is running and two are waiting", () => {
+    expect(upscaleQueueAccepts(0, 0)).toBe(true);
+    expect(upscaleQueueAccepts(1, UPSCALE_MAX_WAITING - 1)).toBe(true);
+    expect(upscaleQueueAccepts(1, UPSCALE_MAX_WAITING)).toBe(false);
+  });
+});
 
 describe("upscale model files", () => {
   it("matches the pinned sha256 and is not a pickle graph", async () => {
