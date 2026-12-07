@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { GeoTIFFImage } from "geotiff";
+import { clipWindowFits } from "@/lib/clip-plan";
 import { AreaError } from "@/lib/geo";
 import { ndviColor, ndviSpec, ndviValue, reflectance, supportsNdvi, xyzBounds, type NdviSpec } from "@/lib/ndvi";
 import { buildNdviTiff } from "@/lib/ndvi-tiff";
@@ -11,7 +12,6 @@ import { signedAsset } from "@/lib/server/search";
 import type { BBox } from "@/lib/types";
 
 const TILE = 256;
-const MAX_EDGE = 12_000;
 
 const opened = new Map<string, { at: number; image: GeoTIFFImage }>();
 
@@ -39,7 +39,7 @@ export async function renderNdviDownload(source: string, item: string, bbox: BBo
   const frame = bbox ? frameOf(redImage, bbox) : fullFrame(redImage);
   const width = frame.right - frame.left;
   const height = frame.bottom - frame.top;
-  if (width < 2 || height < 2 || width > MAX_EDGE || height > MAX_EDGE) throw new AreaError("That download is not available.");
+  if (!clipWindowFits(width, height, 2)) throw new AreaError("That download is not available.");
   const samples = new Float32Array(width * height);
   for (let row = 0; row < height; row += TILE) {
     const rows = Math.min(TILE, height - row);

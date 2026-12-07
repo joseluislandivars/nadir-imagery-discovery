@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLIP_MAX_BANDS, CLIP_MAX_EDGE, clipWindowFits, s2ReflectanceBands } from "@/lib/clip-plan";
+import { CLIP_MAX_BANDS, CLIP_MAX_BYTES, CLIP_MAX_EDGE, clipWindowFits, s2ReflectanceBands } from "@/lib/clip-plan";
 import { bboxPolygon, geometryContainsPoint } from "@/lib/geo";
 import { SCL_MAX_SIDE, sclCloudPercent, sclSampleSize } from "@/lib/scl-cloud";
 
@@ -31,10 +31,13 @@ describe("Sentinel-2 SCL cloud", () => {
     expect(sclSampleSize(0, 10)).toBeNull();
   });
 
-  it("refuses a clip that would hold more than twelve bands or a window past 4096", () => {
-    expect(clipWindowFits(CLIP_MAX_EDGE, CLIP_MAX_EDGE, CLIP_MAX_BANDS)).toBe(true);
+  it("keeps one clip window and its interleaved bands inside 32 MB", () => {
+    expect(clipWindowFits(CLIP_MAX_EDGE, CLIP_MAX_EDGE, 1)).toBe(true);
+    expect(clipWindowFits(CLIP_MAX_EDGE, CLIP_MAX_EDGE, CLIP_MAX_BANDS)).toBe(false);
+    expect(CLIP_MAX_EDGE * CLIP_MAX_EDGE * 4).toBeLessThanOrEqual(CLIP_MAX_BYTES);
     expect(clipWindowFits(CLIP_MAX_EDGE + 1, 16, 1)).toBe(false);
     expect(clipWindowFits(16, 16, CLIP_MAX_BANDS + 1)).toBe(false);
     expect(s2ReflectanceBands(true, true, 0).length).toBeLessThanOrEqual(CLIP_MAX_BANDS);
+    expect(clipWindowFits(256, 256, s2ReflectanceBands(true, true, 0).length)).toBe(true);
   });
 });

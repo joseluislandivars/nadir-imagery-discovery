@@ -1,3 +1,4 @@
+import { WEATHER_DOWNLOADS } from "@/lib/era5";
 import { AreaError } from "@/lib/geo";
 import { era5Accepted } from "@/lib/server/era5";
 import { allow, clientKey, jsonError } from "@/lib/server/runtime";
@@ -7,6 +8,7 @@ import { weatherPoint } from "@/lib/wea";
 export const maxDuration = 300;
 
 export async function GET(request: Request) {
+  if (!WEATHER_DOWNLOADS) return jsonError("That download is not available.", 502);
   const url = new URL(request.url);
   if (!allow(`weather:${clientKey(request)}`, 6, 10 * 60_000)) {
     return jsonError("Too many download links. Wait a moment and try again.", 429);
