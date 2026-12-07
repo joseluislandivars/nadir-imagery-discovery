@@ -1,6 +1,7 @@
 import "server-only";
 
 import { Agent } from "undici";
+import { WEATHER_DOWNLOADS } from "@/lib/era5";
 import { AreaError } from "@/lib/geo";
 import { nldasLand } from "@/lib/nldas-land";
 import { era5WeatherFile } from "@/lib/server/era5";
@@ -43,6 +44,7 @@ let orderChecked = false;
 let coverageMemo: { key: string; end: CalendarDay; at: number } | null = null;
 
 export async function weatherFile(lat: number, lon: number, signal: AbortSignal): Promise<{ filename: string; text: string }> {
+  if (!WEATHER_DOWNLOADS) throw new AreaError("That download is not available.");
   if (!nldasLand(lat, lon)) return era5WeatherFile(lat, lon, signal);
   const token = earthdataToken();
   if (!token) throw new AreaError("That download is not available.");

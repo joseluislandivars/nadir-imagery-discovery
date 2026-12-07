@@ -3,7 +3,7 @@ import "server-only";
 import type { GeoTIFFImage } from "geotiff";
 import { clipWindowFits } from "@/lib/clip-plan";
 import { AreaError } from "@/lib/geo";
-import { ndviColor, ndviSpec, ndviValue, reflectance, supportsNdvi, xyzBounds, type NdviSpec } from "@/lib/ndvi";
+import { NDVI_ENABLED, ndviColor, ndviSpec, ndviValue, reflectance, supportsNdvi, xyzBounds, type NdviSpec } from "@/lib/ndvi";
 import { buildNdviTiff } from "@/lib/ndvi-tiff";
 import { rgbaPng } from "@/lib/png";
 import { crsOf } from "@/lib/server/cog";
@@ -16,6 +16,7 @@ const TILE = 256;
 const opened = new Map<string, { at: number; image: GeoTIFFImage }>();
 
 export async function renderNdviTile(source: string, item: string, z: number, x: number, y: number, signal?: AbortSignal): Promise<Buffer> {
+  if (!NDVI_ENABLED) throw new AreaError("That download is not available.");
   const spec = ndviSpec(source, item);
   if (!spec || !supportsNdvi(source)) throw new AreaError("That download is not available.");
   const bounds = xyzBounds(z, x, y);
@@ -33,6 +34,7 @@ export async function renderNdviTile(source: string, item: string, z: number, x:
 }
 
 export async function renderNdviDownload(source: string, item: string, bbox: BBox | null, signal?: AbortSignal): Promise<Uint8Array> {
+  if (!NDVI_ENABLED) throw new AreaError("That download is not available.");
   const spec = ndviSpec(source, item);
   if (!spec || !supportsNdvi(source)) throw new AreaError("That download is not available.");
   const [redImage, nirImage] = await openPair(source, item, spec, signal);

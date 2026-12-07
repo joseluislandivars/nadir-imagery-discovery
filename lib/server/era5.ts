@@ -4,6 +4,7 @@ import { gunzipSync } from "node:zlib";
 import JSZip from "jszip";
 import { AreaError } from "@/lib/geo";
 import {
+  WEATHER_DOWNLOADS,
   cdsJobLocation,
   era5Area,
   era5Cell,
@@ -33,10 +34,12 @@ export function era5Configured(): boolean {
 
 /** True only when CDS accepts one form of the key. A rejected key hides the button. */
 export async function era5Accepted(): Promise<boolean> {
+  if (!WEATHER_DOWNLOADS) return false;
   return (await workingToken()) != null;
 }
 
 export async function era5WeatherFile(lat: number, lon: number, signal: AbortSignal): Promise<{ filename: string; text: string }> {
+  if (!WEATHER_DOWNLOADS) throw new AreaError("That download is not available.");
   const token = await workingToken();
   if (!token) throw new AreaError("That download is not available.");
   const cell = era5Cell(lat, lon);
@@ -82,6 +85,7 @@ function cdsCandidates(): string[] {
 }
 
 async function workingToken(): Promise<string | null> {
+  if (!WEATHER_DOWNLOADS) return null;
   if (acceptedToken) return acceptedToken;
   if (tokenDenied) return null;
   const candidates = cdsCandidates();
