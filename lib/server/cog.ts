@@ -3,6 +3,7 @@ import "server-only";
 import { fromUrl, type GeoTIFFImage } from "geotiff";
 import proj4 from "proj4";
 import { isAllowedDownloadUrl } from "@/lib/download";
+import { sclSampleSize } from "@/lib/scl-cloud";
 import type { BBox } from "@/lib/types";
 
 export type CogSample = {
@@ -144,19 +145,27 @@ async function readFullWindow(href: string, bbox: BBox, signal?: AbortSignal): P
   const bottom = clamp(Math.ceil(Math.max(...ys)), top + 1, height);
   const windowWidth = right - left;
   const windowHeight = bottom - top;
-  if (windowWidth < 1 || windowHeight < 1 || windowWidth * windowHeight > 1_000_000) return null;
-  const raster = await image.readRasters({ window: [left, top, right, bottom], samples: [0], fillValue: 0 });
+  const sample = sclSampleSize(windowWidth, windowHeight);
+  if (!sample) return null;
+  const raster = await image.readRasters({
+    window: [left, top, right, bottom],
+    width: sample.width,
+    height: sample.height,
+    resampleMethod: "nearest",
+    samples: [0],
+    fillValue: 0,
+  });
   const band = raster[0];
   if (!band) return null;
-  const values = new Float64Array(windowWidth * windowHeight);
-  const lngs = new Float64Array(windowWidth * windowHeight);
-  const lats = new Float64Array(windowWidth * windowHeight);
-  for (let row = 0; row < windowHeight; row += 1) {
-    for (let column = 0; column < windowWidth; column += 1) {
-      const index = row * windowWidth + column;
+  const values = new Float64Array(sample.width * sample.height);
+  const lngs = new Float64Array(sample.width * sample.height);
+  const lats = new Float64Array(sample.width * sample.height);
+  for (let row = 0; row < sample.height; row += 1) {
+    for (let column = 0; column < sample.width; column += 1) {
+      const index = row * sample.width + column;
       values[index] = Number(band[index] ?? 0);
-      const x = minX + ((left + column + 0.5) / width) * (maxX - minX);
-      const y = maxY - ((top + row + 0.5) / height) * (maxY - minY);
+      const x = minX + ((left + (column + 0.5) * (windowWidth / sample.width)) / width) * (maxX - minX);
+      const y = maxY - ((top + (row + 0.5) * (windowHeight / sample.height)) / height) * (maxY - minY);
       const [lng, lat] = transform.inverse([x, y]);
       lngs[index] = lng;
       lats[index] = lat;

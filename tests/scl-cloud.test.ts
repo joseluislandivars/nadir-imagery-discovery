@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { CLIP_MAX_BANDS, CLIP_MAX_EDGE, clipWindowFits, s2ReflectanceBands } from "@/lib/clip-plan";
 import { bboxPolygon, geometryContainsPoint } from "@/lib/geo";
-import { sclCloudPercent } from "@/lib/scl-cloud";
+import { SCL_MAX_SIDE, sclCloudPercent, sclSampleSize } from "@/lib/scl-cloud";
 
 describe("Sentinel-2 SCL cloud", () => {
   it("counts only SCL 8, 9, and 10 over pixels that are not nodata", () => {
@@ -21,5 +22,19 @@ describe("Sentinel-2 SCL cloud", () => {
     const inside = centers.map(([lng, lat]) => geometryContainsPoint(field, lng, lat));
     expect(inside).toEqual([true, false]);
     expect(sclCloudPercent(values, inside)).toBe(0);
+  });
+
+  it("never samples more than a 64 by 64 SCL grid", () => {
+    expect(sclSampleSize(1_000, 1_000)).toEqual({ width: SCL_MAX_SIDE, height: SCL_MAX_SIDE });
+    expect(SCL_MAX_SIDE * SCL_MAX_SIDE).toBeLessThanOrEqual(4096);
+    expect(sclSampleSize(20, 30)).toEqual({ width: 20, height: 30 });
+    expect(sclSampleSize(0, 10)).toBeNull();
+  });
+
+  it("refuses a clip that would hold more than twelve bands or a window past 4096", () => {
+    expect(clipWindowFits(CLIP_MAX_EDGE, CLIP_MAX_EDGE, CLIP_MAX_BANDS)).toBe(true);
+    expect(clipWindowFits(CLIP_MAX_EDGE + 1, 16, 1)).toBe(false);
+    expect(clipWindowFits(16, 16, CLIP_MAX_BANDS + 1)).toBe(false);
+    expect(s2ReflectanceBands(true, true, 0).length).toBeLessThanOrEqual(CLIP_MAX_BANDS);
   });
 });

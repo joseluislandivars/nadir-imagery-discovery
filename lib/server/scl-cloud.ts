@@ -1,7 +1,7 @@
 import "server-only";
 
 import { aoiCacheKey, geometryBBox, geometryContainsPoint } from "@/lib/geo";
-import { sclCloudPercent } from "@/lib/scl-cloud";
+import { SCL_MAX_SIDE, sclCloudPercent } from "@/lib/scl-cloud";
 import type { AreaGeometry } from "@/lib/types";
 import { readNativeWindow } from "@/lib/server/cog";
 
@@ -18,9 +18,10 @@ export async function sclCloudForHref(
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < 30 * 60_000) return hit.cloud;
   const mask = await readNativeWindow(href, geometryBBox(geometry), signal);
-  if (!mask) return null;
+  if (!mask || mask.values.length > SCL_MAX_SIDE * SCL_MAX_SIDE) return null;
   const inside = new Array<boolean>(mask.values.length);
   for (let index = 0; index < mask.values.length; index += 1) {
+    if (index > 0 && index % 256 === 0) await new Promise((resolve) => setImmediate(resolve));
     const lng = mask.lngs[index] ?? Number.NaN;
     const lat = mask.lats[index] ?? Number.NaN;
     inside[index] = Number.isFinite(lng) && Number.isFinite(lat) && geometryContainsPoint(geometry, lng, lat);
