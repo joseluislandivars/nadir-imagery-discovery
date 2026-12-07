@@ -3,7 +3,6 @@ import "server-only";
 import maxarIndex from "@/data/maxar-events.json";
 import { LIMITATIONS, SEARCHABLE_IDS } from "@/lib/catalog";
 import { cloudSourcesOnly, passesCloud } from "@/lib/analysis";
-import { bandPlan } from "@/lib/bands";
 import { AreaError, areaKm2, geometriesIntersect, geometryBBox, geometryContainsPoint } from "@/lib/geo";
 import { eventToResult, eventsOverlapping, type MaxarEvent } from "@/lib/maxar";
 import { oamOriginalHref, oamRecordFromPayload, oamToResult, type OamRecord } from "@/lib/oam";
@@ -16,7 +15,6 @@ import { matchAsset } from "@/lib/hls";
 import { HLS_UPSCALE_ASSETS, LANDSAT_UPSCALE_ASSETS, SEN2_UPSCALE_ASSETS } from "@/lib/upscale";
 import { isSafeItemId, resolvePublicHref } from "@/lib/urls";
 import { cachedItem, fetchJson, rememberItem, signPlanetaryComputer, signPlanetaryComputerMany, withUpstream } from "@/lib/server/runtime";
-import { sclCloudForHref } from "@/lib/server/scl-cloud";
 import { inRangeTotal, sceneInDateRange } from "@/lib/dates";
 import { orderedResults } from "@/lib/view-results";
 
@@ -374,7 +372,6 @@ async function searchSource(
       droppedOutside += batch.length - dated.length;
       batch = dated;
     }
-    if (id === "sentinel-2") batch = await applySentinelAoiCloud(batch, request, signal);
     if (request.cloudCoverMax != null) {
       batch = batch.filter((result) => passesCloud(result, request.cloudCoverMax as number, null, result.areaCloudCover));
     }
@@ -427,34 +424,6 @@ function nextSearchBody(body: Record<string, unknown>, cursor: PageCursor): Reco
     return next;
   }
   return null;
-}
-
-async function applySentinelAoiCloud(results: ImageryResult[], request: SearchRequest, signal?: AbortSignal): Promise<ImageryResult[]> {
-  const out = new Array<ImageryResult>(results.length);
-  let cursor = 0;
-  const worker = async () => {
-    while (cursor < results.length) {
-      const index = cursor;
-      cursor += 1;
-      const result = results[index];
-      if (!result) continue;
-      const cloud = await sentinelSceneCloud(result, request, signal);
-      out[index] = cloud == null ? result : { ...result, areaCloudCover: cloud };
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(8, results.length) }, () => worker()));
-  return out.filter((result): result is ImageryResult => result != null);
-}
-
-async function sentinelSceneCloud(result: ImageryResult, request: SearchRequest, signal?: AbortSignal): Promise<number | null> {
-  try {
-    const feature = await sceneFeature("sentinel-2", result.itemId, signal);
-    const href = await readableAsset("sentinel-2", bandPlan("sentinel-2", feature?.assets)?.maskHref ?? undefined, signal);
-    if (!href) return null;
-    return await sclCloudForHref(result.itemId, href, request.geometry, signal);
-  } catch {
-    return null;
-  }
 }
 
 function stacBody(profile: StacSourceProfile, request: SearchRequest): Record<string, unknown> {
