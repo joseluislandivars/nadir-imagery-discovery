@@ -7,6 +7,13 @@ export const UPSCALE_OVERLAP = 16;
 export const UPSCALE_MAX_EDGE = 192;
 /** Source pixels of context around an AOI so the model is not sampled on a hard edge. */
 export const UPSCALE_PAD = 16;
+/** One model run at a time, with a short wait list. Further requests are turned away. */
+export const UPSCALE_MAX_RUNNING = 1;
+export const UPSCALE_MAX_WAITING = 2;
+
+export function upscaleQueueAccepts(running: number, waiting: number): boolean {
+  return running < UPSCALE_MAX_RUNNING || waiting < UPSCALE_MAX_WAITING;
+}
 export const UPSCALE_SOURCE_IDS = new Set(["sentinel-2", "hls", "landsat"]);
 /** SEN2SR input order is B2, B3, B4, B5, B6, B7, B8, B8A, B11, B12. Output is B4, B3, B2, B8, then the rest. */
 export const SEN2_OUTPUT_INDEX = [2, 1, 0, 6, 3, 4, 5, 7, 8, 9] as const;

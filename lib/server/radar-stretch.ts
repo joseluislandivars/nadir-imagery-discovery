@@ -1,18 +1,21 @@
 import "server-only";
 
+import { readCached, writeCached, type Timed } from "@/lib/bounded-cache";
 import type { BBox } from "@/lib/types";
 import { RTC_FALLBACK_RESCALE, dBPercentileRescale, RADAR_EXPRESSION, rescaleList } from "@/lib/tiles";
 
-const cache = new Map<string, { at: number; rescale: string }>();
-const rtcCache = new Map<string, { at: number; rescale: string[] }>();
+const TTL = 10 * 60_000;
+const LIMIT = 64;
+const cache = new Map<string, Timed<string>>();
+const rtcCache = new Map<string, Timed<string[]>>();
 
 /** 2–98% stretch of RTC gamma0 in dB, over the AOI or the scene, not the whole world. */
 export async function rtcStretch(item: string, bbox: BBox | null, signal?: AbortSignal): Promise<string[]> {
   const key = `${item}|${bbox ? bbox.map((value) => (Math.round(value * 100) / 100).toFixed(2)).join(",") : "scene"}`;
-  const hit = rtcCache.get(key);
-  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.rescale;
+  const hit = readCached(rtcCache, key, Date.now(), TTL);
+  if (hit) return hit;
   const rescale = await loadRtc(item, bbox, signal);
-  rtcCache.set(key, { at: Date.now(), rescale });
+  writeCached(rtcCache, key, rescale, Date.now(), LIMIT);
   return rescale;
 }
 
@@ -42,10 +45,10 @@ async function loadRtc(item: string, bbox: BBox | null, signal?: AbortSignal): P
 
 /** 2nd and 98th percentile of VV amplitude in dB. Cached per file. */
 export async function radarSceneRescale(href: string, signal?: AbortSignal): Promise<string> {
-  const hit = cache.get(href);
-  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.rescale;
+  const hit = readCached(cache, href, Date.now(), TTL);
+  if (hit) return hit;
   const rescale = await loadRescale(href, signal);
-  cache.set(href, { at: Date.now(), rescale });
+  writeCached(cache, href, rescale, Date.now(), LIMIT);
   return rescale;
 }
 

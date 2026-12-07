@@ -15,6 +15,7 @@ import { matchAsset } from "@/lib/hls";
 import { HLS_UPSCALE_ASSETS, LANDSAT_UPSCALE_ASSETS, SEN2_UPSCALE_ASSETS } from "@/lib/upscale";
 import { isSafeItemId, resolvePublicHref } from "@/lib/urls";
 import { cachedItem, fetchJson, rememberItem, signPlanetaryComputer, signPlanetaryComputerMany, withUpstream } from "@/lib/server/runtime";
+import { readCached, writeCached, type Timed } from "@/lib/bounded-cache";
 import { inRangeTotal, sceneInDateRange } from "@/lib/dates";
 import { orderedResults } from "@/lib/view-results";
 
@@ -568,7 +569,9 @@ function filteredMessage(message: string | null, returned: number, request: Sear
   return null;
 }
 
-const maxarVisualCache = new Map<string, { href: string | null; at: number }>();
+const MAXAR_TTL = 600_000;
+const MAXAR_LIMIT = 64;
+const maxarVisualCache = new Map<string, Timed<string | null>>();
 
 async function sentinel1Preview(item: string, signal?: AbortSignal): Promise<string> {
   if (!isSafeItemId(item)) throw new AreaError("That scene id is not valid.");
@@ -587,11 +590,11 @@ async function maxarPreview(item: string, signal?: AbortSignal): Promise<string>
 }
 
 async function maxarVisualHref(eventId: string, signal?: AbortSignal): Promise<string | null> {
-  const cached = maxarVisualCache.get(eventId);
-  if (cached && Date.now() - cached.at < 600_000) return cached.href;
+  const cached = readCached(maxarVisualCache, eventId, Date.now(), MAXAR_TTL);
+  if (cached !== undefined) return cached;
   const event = maxarEvents().find((entry) => entry.id === eventId);
   const save = (href: string | null) => {
-    maxarVisualCache.set(eventId, { href, at: Date.now() });
+    writeCached(maxarVisualCache, eventId, href, Date.now(), MAXAR_LIMIT);
     return href;
   };
   if (!event) return save(null);
