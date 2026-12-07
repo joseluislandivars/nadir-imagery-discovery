@@ -1,7 +1,7 @@
 import "server-only";
 
 import proj4 from "proj4";
-import { boaOffset, hlsAreaBands, landsatAreaBands, s2ReflectanceBands, type ClipBand } from "@/lib/clip-plan";
+import { boaOffset, CLIP_MAX_EDGE, clipWindowFits, hlsAreaBands, landsatAreaBands, s2ReflectanceBands, type ClipBand } from "@/lib/clip-plan";
 import { bilinear, fitAffine, invertAffine, projectedGrid, utmEpsg, type Gcp } from "@/lib/gcp";
 import { writeGeoTiff, type SampleKind } from "@/lib/geotiff-write";
 import { AreaError } from "@/lib/geo";
@@ -9,7 +9,7 @@ import type { BBox } from "@/lib/types";
 import { frameOf, gdalFacts, kindOf, NoAffineError, openCog } from "@/lib/server/clip-cog";
 import { itemProperties, sentinel1GrdHref, signedAsset } from "@/lib/server/search";
 
-const MAX_EDGE = 4096;
+const MAX_EDGE = CLIP_MAX_EDGE;
 
 export async function clipReflectance(item: string, bbox: BBox, edges: boolean, scl: boolean, signal?: AbortSignal): Promise<ArrayBuffer> {
   const properties = await itemProperties("sentinel-2", item, signal);
@@ -46,6 +46,7 @@ async function clipNamedBands(
   signal: AbortSignal | undefined,
   options: { nodata: number | "nan"; preferPlan?: boolean },
 ): Promise<ArrayBuffer> {
+  if (!clipWindowFits(2, 2, bands.length)) throw new AreaError("That download is not available.");
   const opened = [];
   for (const band of bands) {
     const href = await signedAsset(source, item, band.asset, signal);
@@ -60,9 +61,13 @@ async function clipNamedBands(
   });
   const width = reference.frame.right - reference.frame.left;
   const height = reference.frame.bottom - reference.frame.top;
-  if (width < 2 || height < 2 || width > MAX_EDGE || height > MAX_EDGE) throw new AreaError("That download is not available.");
-  const planes: { values: ArrayLike<number>; kind: SampleKind; scale?: number; offset?: number }[] = [];
-  for (const entry of frames) {
+  if (!clipWindowFits(width, height, frames.length)) throw new AreaError("That download is not available.");
+  const kind = widest(frames.map((entry) => kindOf(entry.image, [])));
+  const samples = allocSamples(width * height * frames.length, kind);
+  const bandMeta: { scale?: number; offset?: number }[] = [];
+  for (let channel = 0; channel < frames.length; channel += 1) {
+    const entry = frames[channel];
+    if (!entry) continue;
     const nativeWidth = entry.frame.right - entry.frame.left;
     const nativeHeight = entry.frame.bottom - entry.frame.top;
     const raster = await entry.image.readRasters({
@@ -74,21 +79,19 @@ async function clipNamedBands(
     });
     const values = Array.isArray(raster) ? raster[0] : raster;
     if (!values || values.length !== width * height) throw new AreaError("That download is not available.");
+    copyBand(samples, values, channel, frames.length);
     const facts = await gdalFacts(entry.image);
-    planes.push({
-      values,
-      kind: kindOf(entry.image, values),
+    bandMeta.push({
       scale: options.preferPlan ? entry.band.scale : (facts.scale ?? entry.band.scale),
       offset: options.preferPlan ? entry.band.offset : (facts.offset ?? entry.band.offset),
     });
   }
-  const kind = widest(planes.map((plane) => plane.kind));
   const nodata = options.nodata;
   return writeGeoTiff({
-    samples: interleave(planes.map((plane) => plane.values), width, height, kind),
+    samples,
     width,
     height,
-    channels: planes.length,
+    channels: frames.length,
     kind,
     originX: reference.frame.originX,
     originY: reference.frame.originY,
@@ -99,8 +102,8 @@ async function clipNamedBands(
     bands: frames.map((entry, index) => ({
       description: entry.band.description,
       color: entry.band.color,
-      scale: planes[index]?.scale,
-      offset: planes[index]?.offset,
+      scale: bandMeta[index]?.scale,
+      offset: bandMeta[index]?.offset,
       ...(entry.band.units ? { units: entry.band.units } : {}),
     })),
   });
@@ -213,16 +216,15 @@ function widest(kinds: SampleKind[]): SampleKind {
   return "uint8";
 }
 
-function interleave(planes: ArrayLike<number>[], width: number, height: number, kind: SampleKind): ArrayLike<number> {
-  const channels = planes.length;
-  const count = width * height * channels;
-  const out = kind === "float32" ? new Float32Array(count) : kind === "int16" ? new Int16Array(count) : kind === "uint16" ? new Uint16Array(count) : new Uint8Array(count);
-  for (let pixel = 0; pixel < width * height; pixel += 1) {
-    for (let channel = 0; channel < channels; channel += 1) {
-      out[pixel * channels + channel] = planes[channel]?.[pixel] ?? 0;
-    }
-  }
-  return out;
+function allocSamples(count: number, kind: SampleKind): Float32Array | Int16Array | Uint16Array | Uint8Array {
+  if (kind === "float32") return new Float32Array(count);
+  if (kind === "int16") return new Int16Array(count);
+  if (kind === "uint16") return new Uint16Array(count);
+  return new Uint8Array(count);
+}
+
+function copyBand(target: ArrayLike<number> & { [index: number]: number }, values: ArrayLike<number>, channel: number, channels: number) {
+  for (let pixel = 0; pixel < values.length; pixel += 1) target[pixel * channels + channel] = values[pixel] ?? 0;
 }
 
 function utmDefinition(epsg: number): string {

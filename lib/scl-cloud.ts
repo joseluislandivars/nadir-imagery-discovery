@@ -1,3 +1,14 @@
+/** One search must not walk a million SCL pixels on the Node event loop. */
+export const SCL_MAX_SIDE = 64;
+
+export function sclSampleSize(windowWidth: number, windowHeight: number): { width: number; height: number } | null {
+  if (windowWidth < 1 || windowHeight < 1) return null;
+  return {
+    width: Math.min(SCL_MAX_SIDE, windowWidth),
+    height: Math.min(SCL_MAX_SIDE, windowHeight),
+  };
+}
+
 /** Sentinel-2 L2A cloud inside a drawn area. SCL 8, 9, and 10 are cloud. SCL 0 is nodata. */
 
 export function sclCloudPercent(values: ArrayLike<number>, inside: ArrayLike<boolean>): number | null {

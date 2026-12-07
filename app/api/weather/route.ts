@@ -8,11 +8,11 @@ export const maxDuration = 300;
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  if (url.searchParams.get("available") === "1") {
-    return Response.json({ nldas: nldasConfigured(), era5: await era5Accepted() });
-  }
   if (!allow(`weather:${clientKey(request)}`, 6, 10 * 60_000)) {
     return jsonError("Too many download links. Wait a moment and try again.", 429);
+  }
+  if (url.searchParams.get("available") === "1") {
+    return Response.json({ nldas: nldasConfigured(), era5: await era5Accepted() });
   }
   const point = weatherPoint(url.searchParams);
   if (!point) return jsonError("The area has invalid coordinates.", 400);

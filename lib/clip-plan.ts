@@ -10,6 +10,14 @@ export type ClipBand = {
   units?: string;
 };
 
+export const CLIP_MAX_EDGE = 4096;
+export const CLIP_MAX_BANDS = 12;
+
+/** A download may hold one band window plus one interleaved buffer, never an open-ended stack. */
+export function clipWindowFits(width: number, height: number, bands: number): boolean {
+  return width >= 2 && height >= 2 && width <= CLIP_MAX_EDGE && height <= CLIP_MAX_EDGE && bands >= 1 && bands <= CLIP_MAX_BANDS;
+}
+
 /** BOA offset is −0.1 once the processing baseline reaches 04.00. */
 export function boaOffset(baseline: unknown): number {
   const text = typeof baseline === "number" ? String(baseline) : typeof baseline === "string" ? baseline : "";
