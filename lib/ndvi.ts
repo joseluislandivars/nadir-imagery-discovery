@@ -9,6 +9,9 @@ export type NdviSpec = {
   nodata: number;
 };
 
+/** Flip to true to show NDVI again. The calculation stays in place. */
+export const NDVI_ENABLED = false;
+
 export function supportsNdvi(sourceId: string): boolean {
   return sourceId === "sentinel-2" || sourceId === "hls" || sourceId === "landsat";
 }

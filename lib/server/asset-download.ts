@@ -2,7 +2,7 @@ import "server-only";
 
 import { DownloadError, attachmentFilename, contentDisposition, downloadResponse, openAllowedDownload, probeContentLength, safeRangeHeader } from "@/lib/download";
 import { CLIP_SOURCES, parseClipBBox } from "@/lib/downloads";
-import { supportsNdvi } from "@/lib/ndvi";
+import { NDVI_ENABLED, supportsNdvi } from "@/lib/ndvi";
 import { renderNdviDownload } from "@/lib/server/ndvi";
 import { AreaError } from "@/lib/geo";
 import { hlsExtrasFromParams, isHlsReflectanceAsset } from "@/lib/hls";
@@ -29,7 +29,7 @@ export async function handleAssetDownload(request: Request): Promise<Response> {
   if (clip && (!bbox || !CLIP_SOURCES.has(source))) return jsonError("That download is not valid.", 400);
   try {
     if (asset === "ndvi") {
-      if (!supportsNdvi(source)) return jsonError("That download is not available.", 502);
+      if (!NDVI_ENABLED || !supportsNdvi(source)) return jsonError("That download is not available.", 502);
       const bytes = await renderNdviDownload(source, item, clip ? bbox : null, request.signal);
       const filename = `${item.replace(/[^\w.-]+/g, "_")}-ndvi.tif`;
       return fileResponse(Buffer.from(bytes), filename, request.method);

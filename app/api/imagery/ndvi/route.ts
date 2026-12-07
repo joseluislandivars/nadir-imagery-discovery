@@ -1,5 +1,5 @@
 import { AreaError } from "@/lib/geo";
-import { supportsNdvi } from "@/lib/ndvi";
+import { NDVI_ENABLED, supportsNdvi } from "@/lib/ndvi";
 import { renderNdviTile } from "@/lib/server/ndvi";
 import { allow, clientKey, jsonError } from "@/lib/server/runtime";
 import { isCatalogId, isSafeItemId, parseTileIndex } from "@/lib/urls";
@@ -12,6 +12,7 @@ export async function GET(request: Request) {
   const source = url.searchParams.get("source") ?? "";
   const item = url.searchParams.get("item") ?? "";
   const tile = parseTileIndex(url.searchParams.get("z"), url.searchParams.get("x"), url.searchParams.get("y"));
+  if (!NDVI_ENABLED) return jsonError("That download is not available.", 502);
   if (!isCatalogId(source) || !supportsNdvi(source) || !isSafeItemId(item) || !tile) {
     return jsonError("That map tile is not valid.", 400);
   }

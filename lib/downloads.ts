@@ -1,5 +1,5 @@
 import { geometryBBox } from "@/lib/geo";
-import { supportsNdvi } from "@/lib/ndvi";
+import { NDVI_ENABLED, supportsNdvi } from "@/lib/ndvi";
 import { fullFileHref } from "@/lib/tiles";
 import type { AreaGeometry, BBox } from "@/lib/types";
 
@@ -23,7 +23,7 @@ export function analysisDownloadHref(
 }
 
 export function ndviDownloadHref(sourceId: string, itemId: string, geometry: AreaGeometry | null): string | null {
-  if (!supportsNdvi(sourceId)) return null;
+  if (!NDVI_ENABLED || !supportsNdvi(sourceId)) return null;
   const params = new URLSearchParams({ source: sourceId, item: itemId, asset: "ndvi" });
   if (geometry && CLIP_SOURCES.has(sourceId)) {
     params.set("clip", "1");
