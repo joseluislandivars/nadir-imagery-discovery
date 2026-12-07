@@ -19,6 +19,7 @@ export async function handleAssetDownload(request: Request): Promise<Response> {
   const item = url.searchParams.get("item") ?? "";
   const asset = url.searchParams.get("asset") ?? "";
   const clip = url.searchParams.get("clip") === "1";
+  if (asset === "ndvi" && !NDVI_ENABLED) return jsonError("That download is not available.", 502);
   if (!allow(`download:${clientKey(request)}`, 40, 60_000)) {
     return jsonError("Too many download links. Wait a moment and try again.", 429);
   }

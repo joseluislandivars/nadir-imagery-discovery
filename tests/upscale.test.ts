@@ -1,5 +1,9 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { fromArrayBuffer } from "geotiff";
 import { describe, expect, it } from "vitest";
+import { UPSCALE_BLOCKED_BYTES, UPSCALE_MODEL_FILES } from "@/lib/upscale-models";
 import { removePhaseGrid } from "@/lib/sen2-phase-grid";
 import { writeUpscaleGeotiff } from "@/lib/upscale-tiff";
 import {
@@ -26,6 +30,23 @@ import {
   upscaleRequestOpen,
   windowAffine,
 } from "@/lib/upscale";
+
+describe("upscale model files", () => {
+  it("matches the pinned sha256 and is not a pickle graph", async () => {
+    expect(UPSCALE_MODEL_FILES.map((file) => file.name)).toEqual([
+      "sen2sr-lite-10band-x4.onnx",
+      "sen2sr-lite-10band-x4.onnx.data",
+      "satlas-esrgan-1s2.onnx",
+    ]);
+    for (const file of UPSCALE_MODEL_FILES) {
+      const bytes = await readFile(path.join(process.cwd(), "models", file.name));
+      expect(createHash("sha256").update(bytes).digest("hex")).toBe(file.sha256);
+      if (!file.name.endsWith(".onnx")) continue;
+      expect(bytes[0]).not.toBe(0x80);
+      for (const token of UPSCALE_BLOCKED_BYTES) expect(bytes.includes(token)).toBe(false);
+    }
+  });
+});
 
 describe("upscale model choice", () => {
   it("picks the model from the source and skips radar and elevation", () => {

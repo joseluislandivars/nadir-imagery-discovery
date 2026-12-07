@@ -1,5 +1,7 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { geometryBBox } from "@/lib/geo";
 import type { AreaGeometry } from "@/lib/types";
@@ -27,6 +29,7 @@ import { visualRgb } from "@/lib/visual";
 import { boaOffset } from "@/lib/clip-plan";
 import { readAligned } from "@/lib/server/cog-window";
 import { itemProperties, upscaleInputs } from "@/lib/server/search";
+import { UPSCALE_BLOCKED_BYTES, UPSCALE_MODEL_FILES } from "@/lib/upscale-models";
 
 type OrtModule = typeof import("onnxruntime-node");
 type OrtSession = Awaited<ReturnType<OrtModule["InferenceSession"]["create"]>>;
@@ -117,16 +120,31 @@ function sessionFor(model: UpscaleModel): Promise<OrtSession> {
 }
 
 async function loadSession(model: UpscaleModel): Promise<OrtSession> {
+  const file = await verifiedUpscaleOnnx(model.id);
   const { InferenceSession } = await loadOrt();
-  return InferenceSession.create(bundled(model.id), {
+  return InferenceSession.create(file, {
     executionProviders: ["cpu"],
     graphOptimizationLevel: "all",
     intraOpNumThreads: 2,
   });
 }
 
-function bundled(id: "sen2sr" | "satlas"): string {
-  return path.join(process.cwd(), "models", id === "sen2sr" ? "sen2sr-lite-10band-x4.onnx" : "satlas-esrgan-1s2.onnx");
+async function verifiedUpscaleOnnx(id: "sen2sr" | "satlas"): Promise<string> {
+  const files = UPSCALE_MODEL_FILES.filter((file) => file.model === id);
+  let onnx = "";
+  for (const file of files) {
+    const full = path.join(process.cwd(), "models", file.name);
+    const bytes = await readFile(full);
+    if (createHash("sha256").update(bytes).digest("hex") !== file.sha256) throw new Error("upscale model hash");
+    if (!file.name.endsWith(".onnx")) continue;
+    if (bytes[0] === 0x80) throw new Error("upscale model hash");
+    for (const token of UPSCALE_BLOCKED_BYTES) {
+      if (bytes.includes(token)) throw new Error("upscale model hash");
+    }
+    onnx = full;
+  }
+  if (!onnx) throw new Error("upscale model hash");
+  return onnx;
 }
 
 function exclusive<T>(job: () => Promise<T>): Promise<T> {
