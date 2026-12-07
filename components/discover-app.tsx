@@ -13,7 +13,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useDocumentLanguage, useFill, useLocale, useT } from "@/components/locale";
 import { shownAcquired } from "@/lib/i18n";
-import { supportsNdvi } from "@/lib/ndvi";
+import { NDVI_ENABLED, supportsNdvi } from "@/lib/ndvi";
 import { isCountNote, pageContinues, sourceCountNote } from "@/lib/search-page";
 import { Slider } from "@/components/ui/slider";
 import { nextAoiShown } from "@/lib/aoi-view";
@@ -1033,7 +1033,7 @@ export function DiscoverApp() {
   const accountLink = selected ? sceneAccountLink(selected) : null;
   const stretchBox = geometry ? geometryBBox(geometry) : view.bounds;
   const ndviPreview =
-    ndvi && selected && supportsNdvi(selected.sourceId) && selected.bbox
+    NDVI_ENABLED && ndvi && selected && supportsNdvi(selected.sourceId) && selected.bbox
       ? {
           type: "tiles" as const,
           pathTemplate: `/api/imagery/ndvi?source=${encodeURIComponent(selected.sourceId)}&item=${encodeURIComponent(selected.itemId)}&z={z}&x={x}&y={y}`,
@@ -1241,12 +1241,12 @@ export function DiscoverApp() {
                 <button type="button" className="inline-flex h-7 items-center bg-transparent p-0 text-[11px] font-medium leading-none text-blue" onClick={() => setPreviewHidden((value) => !value)}>
                   {previewHidden ? t("Show") : t("Hide")}
                 </button>
-                {selected && supportsNdvi(selected.sourceId) ? (
+                {NDVI_ENABLED && selected && supportsNdvi(selected.sourceId) ? (
                   <button type="button" aria-pressed={ndvi} className="inline-flex h-7 items-center bg-transparent p-0 text-[11px] font-medium leading-none text-blue" onClick={() => setNdvi((value) => !value)}>
                     {t("NDVI")}
                   </button>
                 ) : null}
-                {ndvi && selected && supportsNdvi(selected.sourceId) ? (
+                {NDVI_ENABLED && ndvi && selected && supportsNdvi(selected.sourceId) ? (
                   <span className="inline-flex items-center gap-1 text-[11px] leading-none text-muted">
                     -1
                     <span className="h-2 w-14 rounded-full" style={{ background: "linear-gradient(90deg, #a52626, #f0c828, #208c38)" }} />

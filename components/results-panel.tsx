@@ -9,7 +9,7 @@ import { formatAreaKm2 } from "@/lib/format";
 import { areaKm2, geometryBBox } from "@/lib/geo";
 import { downloadScenes } from "@/lib/bulk-download";
 import { CLIP_SOURCES, analysisDownloadHref, areaDownloadHref, ndviDownloadHref } from "@/lib/downloads";
-import { supportsNdvi } from "@/lib/ndvi";
+import { NDVI_ENABLED, supportsNdvi } from "@/lib/ndvi";
 import { PreparedDownload } from "@/components/prepared-download";
 import { fullFileHref } from "@/lib/tiles";
 import { HlsBands } from "@/components/hls-bands";
@@ -347,7 +347,7 @@ export function ResultsPanel({
                     const hrefs = scenes.flatMap((result) => {
                       if (!checked.has(result.id)) return [];
                       const href = analysisDownloadHref(result.sourceId, result.assets, geometry);
-                      const index = supportsNdvi(result.sourceId) ? ndviDownloadHref(result.sourceId, result.itemId, geometry) : null;
+                      const index = NDVI_ENABLED && supportsNdvi(result.sourceId) ? ndviDownloadHref(result.sourceId, result.itemId, geometry) : null;
                       return [href, index].filter((item): item is string => Boolean(item));
                     });
                     setDownloadNote(null);
@@ -683,7 +683,7 @@ function Detail({
         ) : result.sourceId === "sentinel-2" && areaHref ? null : result.sourceId === "sentinel-1" && !areaHref ? null : (
           <AssetLinkButton href={areaHref ?? fullHref} />
         )}
-        {supportsNdvi(result.sourceId) ? (
+        {NDVI_ENABLED && supportsNdvi(result.sourceId) ? (
           <a className="inline-flex h-11 items-center justify-center rounded-full border border-black/10 text-sm font-medium" href={ndviDownloadHref(result.sourceId, result.itemId, geometry) ?? undefined}>
             {t("Download NDVI")}
           </a>

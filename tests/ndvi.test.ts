@@ -1,9 +1,15 @@
 import { fromArrayBuffer } from "geotiff";
 import { describe, expect, it } from "vitest";
 import { buildNdviTiff } from "@/lib/ndvi-tiff";
-import { ndviColor, ndviSpec, ndviValue, reflectance } from "@/lib/ndvi";
+import { ndviDownloadHref } from "@/lib/downloads";
+import { NDVI_ENABLED, ndviColor, ndviSpec, ndviValue, reflectance } from "@/lib/ndvi";
 
 describe("NDVI", () => {
+  it("stays off, with no download and no tile request, until the flag is on", () => {
+    expect(NDVI_ENABLED).toBe(false);
+    expect(ndviDownloadHref("sentinel-2", "S2C_MSIL2A_20260831T170000", null)).toBeNull();
+  });
+
   it("applies Sentinel-2 offset, HLS band choice, and Landsat scale", () => {
     const sentinel = ndviSpec("sentinel-2", "S2");
     expect(sentinel).toMatchObject({ red: "red", nir: "nir", scale: 0.0001, offset: -0.1, nodata: 0 });
