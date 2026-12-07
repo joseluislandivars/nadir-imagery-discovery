@@ -111,16 +111,15 @@ async function clipNamedBands(
 
 async function warpGroundRange(item: string, bbox: BBox, signal?: AbortSignal): Promise<ArrayBuffer> {
   const grid = gridFor(bbox);
+  if (!clipWindowFits(grid.width, grid.height, 2)) throw new AreaError("That download is not available.");
   const vv = await sentinel1GrdHref(item, "vv", signal);
   const vh = await sentinel1GrdHref(item, "vh", signal);
   if (!vv || !vh) throw new AreaError("That download is not available.");
-  const left = await warpHref(vv, grid, signal);
-  const right = await warpHref(vh, grid, signal);
   const samples = new Float32Array(grid.width * grid.height * 2);
-  for (let index = 0; index < left.length; index += 1) {
-    samples[index * 2] = left[index] ?? 0;
-    samples[index * 2 + 1] = right[index] ?? 0;
-  }
+  const left = await warpHref(vv, grid, signal);
+  for (let index = 0; index < left.length; index += 1) samples[index * 2] = left[index] ?? 0;
+  const right = await warpHref(vh, grid, signal);
+  for (let index = 0; index < right.length; index += 1) samples[index * 2 + 1] = right[index] ?? 0;
   return writeGeoTiff({
     samples,
     width: grid.width,

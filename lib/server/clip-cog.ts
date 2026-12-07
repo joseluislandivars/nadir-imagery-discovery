@@ -2,12 +2,11 @@ import "server-only";
 
 import { fromUrl, type GeoTIFFImage } from "geotiff";
 import { writeGeoTiff, ensureGdalTags, type BandSpec, type SampleKind } from "@/lib/geotiff-write";
+import { clipWindowFits } from "@/lib/clip-plan";
 import { AreaError } from "@/lib/geo";
 import { isAllowedDownloadUrl } from "@/lib/download";
 import type { BBox } from "@/lib/types";
 import { crsOf } from "@/lib/server/cog";
-
-const MAX_EDGE = 4096;
 
 export class NoAffineError extends Error {
   constructor() {
@@ -36,10 +35,8 @@ export async function clipCog(href: string, bbox: BBox, signal?: AbortSignal, ba
   const frame = frameOf(image, bbox);
   const windowWidth = frame.right - frame.left;
   const windowHeight = frame.bottom - frame.top;
-  if (windowWidth < 2 || windowHeight < 2 || windowWidth > MAX_EDGE || windowHeight > MAX_EDGE) {
-    throw new AreaError("That download is not available.");
-  }
   const samples = Math.max(1, image.getSamplesPerPixel());
+  if (!clipWindowFits(windowWidth, windowHeight, samples)) throw new AreaError("That download is not available.");
   const raster = await image.readRasters({
     window: [frame.left, frame.top, frame.right, frame.bottom],
     samples: Array.from({ length: samples }, (_, index) => index),

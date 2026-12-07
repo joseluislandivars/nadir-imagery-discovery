@@ -10,12 +10,16 @@ export type ClipBand = {
   units?: string;
 };
 
-export const CLIP_MAX_EDGE = 4096;
+export const CLIP_MAX_EDGE = 2048;
 export const CLIP_MAX_BANDS = 12;
+/** One interleaved output, counted as float32, plus the single band being copied. */
+export const CLIP_MAX_BYTES = 32 * 1024 * 1024;
 
 /** A download may hold one band window plus one interleaved buffer, never an open-ended stack. */
 export function clipWindowFits(width: number, height: number, bands: number): boolean {
-  return width >= 2 && height >= 2 && width <= CLIP_MAX_EDGE && height <= CLIP_MAX_EDGE && bands >= 1 && bands <= CLIP_MAX_BANDS;
+  if (width < 2 || height < 2 || width > CLIP_MAX_EDGE || height > CLIP_MAX_EDGE) return false;
+  if (bands < 1 || bands > CLIP_MAX_BANDS) return false;
+  return width * height * bands * 4 <= CLIP_MAX_BYTES;
 }
 
 /** BOA offset is −0.1 once the processing baseline reaches 04.00. */

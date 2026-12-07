@@ -1,5 +1,6 @@
 import "server-only";
 
+import { CLIP_MAX_EDGE, clipWindowFits } from "@/lib/clip-plan";
 import { AreaError } from "@/lib/geo";
 import type { BandSpec, SampleKind } from "@/lib/geotiff-write";
 import { writeGeoTiff } from "@/lib/geotiff-write";
@@ -28,7 +29,7 @@ export async function renderHls(
 ): Promise<{ bytes: Buffer; filename: string }> {
   const kind = hlsKind(item);
   const names = part === "fmask" ? ["Fmask"] : part === "thermal" ? (kind === "L30" ? [...HLS_THERMAL] : []) : hlsStackBands(kind, extras);
-  if (names.length === 0) throw new AreaError("That download is not available.");
+  if (!clipWindowFits(2, 2, names.length)) throw new AreaError("That download is not available.");
   const feature = await sceneFeature("hls", item, signal);
   const unsigned = names.map((name) => {
     const href = matchAsset(feature?.assets, name)?.href;
@@ -37,16 +38,18 @@ export async function renderHls(
   });
   const signed = await signPlanetaryComputerMany(unsigned, signal);
   const spec = part === "fmask" ? FMASK : part === "thermal" ? THERMAL : REFLECTANCE;
-  const planes: ArrayLike<number>[] = [];
   let grid: Grid | null = null;
+  let samples: Int16Array | Uint8Array | Uint16Array | Float32Array | null = null;
   for (let index = 0; index < names.length; index += 1) {
     const read = await readBand(signed[index]!, unsigned[index]!, bbox, spec, grid, signal);
-    grid = read.grid;
-    planes.push(read.values);
+    if (!grid || !samples) {
+      grid = read.grid;
+      if (!clipWindowFits(grid.width, grid.height, names.length)) throw new AreaError("That download is not available.");
+      samples = allocSamples(grid.width * grid.height * names.length, spec.kind);
+    }
+    copyBand(samples, read.values, index, names.length);
   }
-  if (!grid) throw new AreaError("That download is not available.");
-  const limit = bbox ? 4096 : 8192;
-  if (grid.width < 2 || grid.height < 2 || grid.width > limit || grid.height > limit) throw new AreaError("That download is not available.");
+  if (!grid || !samples) throw new AreaError("That download is not available.");
   const bands: BandSpec[] = names.map((name) => ({
     description: name,
     color: part === "stack" ? hlsColor(name) : "Undefined",
@@ -54,10 +57,10 @@ export async function renderHls(
     offset: spec.offset,
   }));
   const bytes = writeGeoTiff({
-    samples: interleave(planes, grid.width, grid.height, spec.kind),
+    samples,
     width: grid.width,
     height: grid.height,
-    channels: planes.length,
+    channels: names.length,
     kind: spec.kind,
     originX: grid.originX,
     originY: grid.originY,
@@ -98,6 +101,9 @@ async function readImage(image: GeoTIFFImage, bbox: BBox | null, spec: BandSpecN
   if (!bbox) {
     const full = gridFromImage(image);
     const target = grid ?? full;
+    if (full.width > CLIP_MAX_EDGE || full.height > CLIP_MAX_EDGE || !clipWindowFits(target.width, target.height, 1)) {
+      throw new AreaError("That download is not available.");
+    }
     const raster = await image.readRasters({
       window: [0, 0, full.width, full.height],
       width: target.width,
@@ -110,7 +116,12 @@ async function readImage(image: GeoTIFFImage, bbox: BBox | null, spec: BandSpecN
     return { values: decode(raster, target, format, bits, spec.kind), grid: target };
   }
   const frame = frameOf(image, bbox);
+  const nativeWidth = frame.right - frame.left;
+  const nativeHeight = frame.bottom - frame.top;
   const target = grid ?? gridFromFrame(frame);
+  if (nativeWidth > CLIP_MAX_EDGE || nativeHeight > CLIP_MAX_EDGE || !clipWindowFits(target.width, target.height, 1)) {
+    throw new AreaError("That download is not available.");
+  }
   const raster = await image.readRasters({
     window: [frame.left, frame.top, frame.right, frame.bottom],
     width: target.width,
@@ -151,14 +162,15 @@ function gridFromFrame(frame: CogFrame): Grid {
   };
 }
 
-function interleave(planes: ArrayLike<number>[], width: number, height: number, kind: SampleKind): ArrayLike<number> {
-  const channels = planes.length;
-  const count = width * height * channels;
-  const out = kind === "int16" ? new Int16Array(count) : kind === "uint16" ? new Uint16Array(count) : kind === "float32" ? new Float32Array(count) : new Uint8Array(count);
-  for (let pixel = 0; pixel < width * height; pixel += 1) {
-    for (let channel = 0; channel < channels; channel += 1) out[pixel * channels + channel] = planes[channel]?.[pixel] ?? 0;
-  }
-  return out;
+function allocSamples(count: number, kind: SampleKind): Int16Array | Uint16Array | Float32Array | Uint8Array {
+  if (kind === "int16") return new Int16Array(count);
+  if (kind === "uint16") return new Uint16Array(count);
+  if (kind === "float32") return new Float32Array(count);
+  return new Uint8Array(count);
+}
+
+function copyBand(target: Int16Array | Uint16Array | Float32Array | Uint8Array, values: ArrayLike<number>, channel: number, channels: number) {
+  for (let pixel = 0; pixel < values.length; pixel += 1) target[pixel * channels + channel] = values[pixel] ?? 0;
 }
 
 function delay(ms: number, signal?: AbortSignal): Promise<void> {
